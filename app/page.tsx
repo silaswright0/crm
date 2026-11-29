@@ -8,10 +8,11 @@ import { buttonClass, fieldClass, labelClass } from "@/components/ui";
 const errors: Record<string, string> = {
   missing: "Name, a password, and a workspace name.",
   email: "Use an email address.",
-  taken: "That email already keeps a book. Log in instead.",
+  password: "Use at least 10 characters.",
+  slow: "Wait a few minutes, then try again.",
   CredentialsSignin: "That email and password do not match a book.",
   opened: "The book is open. Log in with that email.",
-  unavailable: "The book could not be opened. Try again.",
+  unavailable: "The book could not be opened. Log in if this email is already yours.",
 };
 
 export default async function Home({
@@ -56,7 +57,7 @@ export default async function Home({
             <form action={signup} className="mt-6 space-y-4">
               <Field name="name" label="Your name" autoComplete="name" />
               <Field name="email" label="Email" type="email" autoComplete="email" />
-              <Field name="password" label="Password" type="password" autoComplete="new-password" />
+              <Field name="password" label="Password" type="password" autoComplete="new-password" minLength={10} />
               <Field name="workspace" label="Workspace" autoComplete="organization" />
               <button type="submit" className={buttonClass}>
                 Open the book
@@ -82,16 +83,18 @@ function Field({
   label,
   type = "text",
   autoComplete,
+  minLength,
 }: {
   name: string;
   label: string;
   type?: string;
   autoComplete?: string;
+  minLength?: number;
 }) {
   return (
     <label className="block">
       <span className={labelClass}>{label}</span>
-      <input name={name} type={type} required autoComplete={autoComplete} className={fieldClass} />
+      <input name={name} type={type} required minLength={minLength} autoComplete={autoComplete} className={fieldClass} />
     </label>
   );
 }

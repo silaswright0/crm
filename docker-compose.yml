@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-busyns}
       POSTGRES_DB: busyns
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -32,10 +32,12 @@ services:
     labels:
       musterlog.role: web
     ports:
-      - "${WEB_BIND:-3000}:3000"
+      - "${WEB_BIND:-127.0.0.1:3000}:3000"
     environment:
       DATABASE_URL: postgres://busyns:${POSTGRES_PASSWORD:-busyns}@postgres:5432/busyns
       AUTH_SECRET: ${AUTH_SECRET}
+      AUTH_URL: ${AUTH_URL:-}
+      SECRETS_KEY: ${SECRETS_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:3000}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -51,6 +53,7 @@ services:
 
   disk-guard:
     image: docker:27-cli
+    profiles: ["guard"]
     restart: unless-stopped
     depends_on:
       postgres:

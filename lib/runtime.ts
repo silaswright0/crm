@@ -1,3 +1,7 @@
+export function planSwitchAllowed(env: { APP_URL?: string; NODE_ENV?: string } = process.env) {
+  return env.NODE_ENV !== "production" && isLocalRepo(env);
+}
+
 export function isLocalRepo(env: { APP_URL?: string; NODE_ENV?: string } = process.env) {
   const url = env.APP_URL;
   if (!url) return env.NODE_ENV !== "production";

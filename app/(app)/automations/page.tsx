@@ -1,6 +1,6 @@
 import { createStageAutomation, createWebhookAutomation, deleteAutomation } from "@/lib/actions";
 import { listAutomationStages, listAutomations } from "@/lib/db/queries";
-import { hookUrl } from "@/lib/desk";
+import { hookEndpoint } from "@/lib/desk";
 import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
@@ -41,8 +41,9 @@ export default async function AutomationsPage({
                 <p className="mt-2 text-sm">{rule.subject}</p>
                 {rule.triggerKind === "webhook" && rule.webhookToken ? (
                   <div className="mt-2 space-y-1">
-                    <p className="break-all font-mono text-[11px] text-muted">{hookUrl(rule.webhookToken)}</p>
-                    <p className="font-mono text-[11px] text-muted">{`POST { "email": "ada@example.com" }`}</p>
+                    <p className="break-all font-mono text-[11px] text-muted">{hookEndpoint()}</p>
+                    <p className="break-all font-mono text-[11px] text-muted">{`Authorization: Bearer ${rule.webhookToken}`}</p>
+                    <p className="font-mono text-[11px] text-muted">{`{ "email": "ada@example.com" }`}</p>
                   </div>
                 ) : null}
               </div>
@@ -95,7 +96,8 @@ export default async function AutomationsPage({
               </button>
             </fieldset>
             <p className="text-sm leading-6 text-muted">Only 128 webhook automations per org.</p>
-            <pre className="overflow-x-auto border border-line p-3 font-mono text-[11px] leading-5 text-muted">{`POST /api/hooks/…
+            <pre className="overflow-x-auto border border-line p-3 font-mono text-[11px] leading-5 text-muted">{`POST /api/hooks
+Authorization: Bearer <token on the rule>
 { "email": "ada@example.com" }`}</pre>
           </form>
         </div>

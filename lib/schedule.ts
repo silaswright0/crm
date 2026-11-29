@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { automations, people, scheduledSends, workspaces } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { deliverMail, mailProblems } from "@/lib/mail";
+import { allow } from "@/lib/rate-limit";
 
 const HOUR_MS = 60 * 60 * 1000;
 const RETRIES = 24;
@@ -54,6 +55,17 @@ export async function enqueueWebhook(token: string, emailRaw: string) {
     .where(and(eq(automations.webhookToken, token), eq(automations.triggerKind, "webhook")));
   if (!row) return { ok: false as const, status: 404, error: "That webhook is not on a book." };
   if (row.plan !== "pro") return { ok: false as const, status: 403, error: "This book is not on Pro." };
+  if (!allow(`hook:${token}`, 60, HOUR_MS)) {
+    return { ok: false as const, status: 429, error: "This webhook is receiving too much mail. Wait and try again." };
+  }
+
+  const [pending] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(scheduledSends)
+    .where(and(eq(scheduledSends.automationId, row.rule.id), isNull(scheduledSends.sentAt), isNull(scheduledSends.abandonedAt)));
+  if ((pending?.n ?? 0) >= 100) {
+    return { ok: false as const, status: 429, error: "This webhook already has 100 letters waiting." };
+  }
 
   const dueAt = dueAfterHours(row.rule.delayHours);
   await db.insert(scheduledSends).values({

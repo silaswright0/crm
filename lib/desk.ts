@@ -18,9 +18,9 @@ export const automationExamples = [
 
 export { mcpTools } from "@/lib/mcp/catalog";
 
-export function hookUrl(token: string) {
+export function hookEndpoint() {
   const base = (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
-  return `${base}/api/hooks/${token}`;
+  return `${base}/api/hooks`;
 }
 
 export function mcpEndpoint() {

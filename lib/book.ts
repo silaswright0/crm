@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { seal, sealStored } from "@/lib/secret-box";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
@@ -715,7 +716,7 @@ export async function saveMailHost(
       host,
       port,
       username: username || null,
-      password: input.password || existing?.password || "",
+      password: sealStored(input.password, existing?.password),
       fromAddress,
       updatedAt: new Date(),
     })
@@ -725,7 +726,7 @@ export async function saveMailHost(
         host,
         port,
         username: username || null,
-        password: input.password || existing?.password || "",
+        password: sealStored(input.password, existing?.password),
         fromAddress,
         updatedAt: new Date(),
       },
@@ -750,10 +751,10 @@ export async function saveGoogleMail(workspaceId: string, input: { email: string
       host: "smtp.gmail.com",
       port: 587,
       username: email,
-      password: existing?.password ?? "",
+      password: sealStored("", existing?.password),
       fromAddress,
       googleEmail: email,
-      googleRefreshToken: input.refreshToken,
+      googleRefreshToken: seal(input.refreshToken),
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -764,7 +765,7 @@ export async function saveGoogleMail(workspaceId: string, input: { email: string
         username: email,
         fromAddress,
         googleEmail: email,
-        googleRefreshToken: input.refreshToken,
+        googleRefreshToken: seal(input.refreshToken),
         updatedAt: new Date(),
       },
     });

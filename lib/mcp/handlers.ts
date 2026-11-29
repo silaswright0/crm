@@ -11,7 +11,7 @@ import {
   listOrganizations,
   listPeople,
 } from "@/lib/db/queries";
-import { hookUrl } from "@/lib/desk";
+import { hookEndpoint } from "@/lib/desk";
 import { isRecordId } from "@/lib/ids";
 import { mailDeliveryFor, syncMailbox } from "@/lib/mail";
 import type { PipelineKind } from "@/lib/types";
@@ -327,7 +327,8 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       delayHours: rule.delayHours % 24,
       subject: rule.subject,
       body: rule.body,
-      hookUrl: rule.webhookToken ? hookUrl(rule.webhookToken) : null,
+      hookUrl: rule.webhookToken ? hookEndpoint() : null,
+      authorization: rule.webhookToken ? `Bearer ${rule.webhookToken}` : null,
     }));
   },
   async create_stage_automation(workspaceId, args) {
@@ -352,7 +353,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
         delayHours: args.delayHours,
       }),
     );
-    return { id: created.id, hookUrl: hookUrl(created.webhookToken) };
+    return { id: created.id, hookUrl: hookEndpoint(), authorization: `Bearer ${created.webhookToken}` };
   },
   async delete_automation(workspaceId, args) {
     return unwrap(await book.deleteAutomation(workspaceId, str(args, "id")));

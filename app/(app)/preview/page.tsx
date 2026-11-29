@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
 import { renameWorkspace, setPlan } from "@/lib/actions";
-import { isLocalRepo } from "@/lib/runtime";
+import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
 export default async function PreviewSettingsPage() {
-  if (!isLocalRepo()) notFound();
+  if (!planSwitchAllowed()) notFound();
 
   const { workspace, user } = await requireWorkspace();
 

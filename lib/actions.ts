@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
@@ -14,7 +15,8 @@ import { isEmail, text } from "@/lib/format";
 import { isMailProblem } from "@/lib/mail";
 import * as book from "@/lib/book";
 import { isRecordId } from "@/lib/ids";
-import { isLocalRepo } from "@/lib/runtime";
+import { allowClient } from "@/lib/rate-limit";
+import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import type { PipelineKind, Plan } from "@/lib/types";
 
@@ -63,7 +65,21 @@ async function enter(email: string, password: string, failure: string) {
   }
 }
 
+const MCP_ISSUED = "ml_mcp_issued";
+const HOUR_MS = 60 * 60 * 1000;
+
+function issuedCookie(maxAge: number) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: (process.env.APP_URL ?? "").startsWith("https://"),
+    path: "/mcp",
+    maxAge,
+  };
+}
+
 export async function signup(formData: FormData) {
+  if (!(await allowClient("signup", 5, HOUR_MS))) redirect("/?mode=signup&error=slow");
   const name = text(formData.get("name"));
   const email = text(formData.get("email")).toLowerCase();
   const password = String(formData.get("password") ?? "");
@@ -72,10 +88,11 @@ export async function signup(formData: FormData) {
   if (!name || !workspaceName || !password) {
     redirect("/?mode=signup&error=missing");
   }
+  if (password.length < 10 || password.length > 200) redirect("/?mode=signup&error=password");
   if (!isEmail(email)) redirect("/?mode=signup&error=email");
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (existing) redirect("/?mode=signup&error=taken");
+  if (existing) redirect("/?mode=signup&error=unavailable");
 
   try {
     await db.transaction(async (tx) => {
@@ -94,7 +111,7 @@ export async function signup(formData: FormData) {
       await seedWorkspace(tx, workspace.id);
     });
   } catch (error) {
-    if (isUniqueViolation(error)) redirect("/?mode=signup&error=taken");
+    if (isUniqueViolation(error)) redirect("/?mode=signup&error=unavailable");
     throw error;
   }
 
@@ -102,6 +119,7 @@ export async function signup(formData: FormData) {
 }
 
 export async function login(formData: FormData) {
+  if (!(await allowClient("login", 30, 15 * 60 * 1000))) redirect("/?error=slow");
   const email = text(formData.get("email")).toLowerCase();
   const password = String(formData.get("password") ?? "");
   if (!isEmail(email)) redirect("/?error=email");
@@ -353,8 +371,15 @@ export async function mintMcpToken() {
       target: mcpTokens.workspaceId,
       set: { userId: session.user.id, tokenHash, createdAt: new Date() },
     });
+  const jar = await cookies();
+  jar.set(MCP_ISSUED, token, issuedCookie(120));
   refresh();
-  redirect(`/mcp?issued=${token}`);
+  redirect("/mcp");
+}
+
+export async function clearIssuedMcpToken() {
+  const jar = await cookies();
+  jar.set(MCP_ISSUED, "", issuedCookie(0));
 }
 
 export async function disconnectGoogleMail() {
@@ -450,7 +475,7 @@ export async function renameWorkspace(formData: FormData) {
 }
 
 export async function setPlan(formData: FormData) {
-  if (!isLocalRepo()) return;
+  if (!planSwitchAllowed()) return;
   const { workspace } = await requireWorkspace();
   const plan = text(formData.get("plan"));
   if (plan !== "free" && plan !== "pro") return;

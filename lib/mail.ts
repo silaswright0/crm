@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { mailAccounts, messages, people } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { googleMailboxToken } from "@/lib/google-mail";
+import { isSealed, open, seal } from "@/lib/secret-box";
 
 export type MailDelivery = {
   host: string;
@@ -18,14 +19,25 @@ export type MailDelivery = {
 
 export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery | null> {
   const [row] = await db.select().from(mailAccounts).where(eq(mailAccounts.workspaceId, workspaceId));
-  if (row?.googleRefreshToken && row.googleEmail) {
+  if (row && (!isSealed(row.password) || !isSealed(row.googleRefreshToken))) {
+    await db
+      .update(mailAccounts)
+      .set({
+        password: isSealed(row.password) ? row.password : seal(row.password),
+        googleRefreshToken: !row.googleRefreshToken || isSealed(row.googleRefreshToken) ? row.googleRefreshToken : seal(row.googleRefreshToken),
+      })
+      .where(eq(mailAccounts.workspaceId, workspaceId));
+  }
+  const password = readSecret(row?.password);
+  const refreshToken = row?.googleRefreshToken ? readSecret(row.googleRefreshToken) : "";
+  if (row?.googleRefreshToken && row.googleEmail && refreshToken) {
     return {
       host: "smtp.gmail.com",
       port: 587,
       username: row.googleEmail,
-      password: row.password,
+      password,
       fromAddress: row.fromAddress || row.googleEmail,
-      refreshToken: row.googleRefreshToken,
+      refreshToken,
     };
   }
 
@@ -34,7 +46,7 @@ export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery
       host: row.host,
       port: row.port,
       username: row.username,
-      password: row.password,
+      password,
       fromAddress: row.fromAddress,
       refreshToken: null,
     };
@@ -51,6 +63,15 @@ export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery
     fromAddress,
     refreshToken: null,
   };
+}
+
+function readSecret(stored: string | null | undefined) {
+  try {
+    return open(stored);
+  } catch (error) {
+    console.error("mailbox secret unreadable", error instanceof Error ? error.message : "unknown");
+    return "";
+  }
 }
 
 export const mailProblems = {

@@ -1,5 +1,5 @@
 import { renameWorkspace, setPlan } from "@/lib/actions";
-import { isLocalRepo } from "@/lib/runtime";
+import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { PageHeader, buttonClass, fieldClass, labelClass } from "@/components/ui";
 
@@ -20,7 +20,7 @@ const tiers = [
 
 export default async function SettingsPage() {
   const { workspace, user } = await requireWorkspace();
-  const local = isLocalRepo();
+  const local = planSwitchAllowed();
 
   return (
     <div>

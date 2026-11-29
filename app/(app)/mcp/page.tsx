@@ -1,4 +1,6 @@
+import { cookies } from "next/headers";
 import { mintMcpToken } from "@/lib/actions";
+import { ForgetIssuedToken } from "@/components/forget-issued-token";
 import { getMcpToken } from "@/lib/db/queries";
 import { mcpEndpoint, mcpTools } from "@/lib/desk";
 import { formatWhen } from "@/lib/format";
@@ -6,15 +8,13 @@ import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { PageHeader, buttonClass } from "@/components/ui";
 
-export default async function McpPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ issued?: string }>;
-}) {
+export const dynamic = "force-dynamic";
+
+export default async function McpPage() {
   const { workspace } = await requireWorkspace();
   const paid = workspace.plan === "pro";
-  const params = await searchParams;
-  const issued = params.issued && /^ml_[0-9a-f]{64}$/i.test(params.issued) ? params.issued : null;
+  const issuedCookie = (await cookies()).get("ml_mcp_issued")?.value;
+  const issued = issuedCookie && /^ml_[0-9a-f]{64}$/i.test(issuedCookie) ? issuedCookie : null;
   const saved = paid ? await getMcpToken(workspace.id) : null;
   const endpoint = mcpEndpoint();
   const bearer = issued ? `Bearer ${issued}` : "Bearer <the token you minted>";
@@ -49,6 +49,7 @@ export default async function McpPage({
             <div className="mt-4 border-l-4 border-steady pl-4">
               <p className="text-sm leading-6">Copy this token. It is shown once. Minting again replaces it.</p>
               <p className="mt-2 break-all font-mono text-sm leading-6">{issued}</p>
+              <ForgetIssuedToken />
             </div>
           ) : null}
           {paid && !issued ? (
