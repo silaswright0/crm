@@ -1,14 +1,19 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { login, signup } from "@/lib/actions";
-import { PublicNav } from "@/components/public-nav";
+import { workspaceContext } from "@/lib/session";
+import { passwordResetAvailable } from "@/lib/system-mail";
+import { AuthFrame } from "@/components/auth-frame";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui";
+
+const notices: Record<string, string> = {
+  reset: "Your password is saved. Log in with the new one.",
+};
 
 const errors: Record<string, string> = {
   missing: "Name, a password, and a workspace name.",
   email: "Use an email address.",
-  password: "Use at least 10 characters.",
+  password: "Use 10 to 72 characters.",
   slow: "Wait a few minutes, then try again.",
   CredentialsSignin: "That email and password do not match a book.",
   opened: "The book is open. Log in with that email.",
@@ -18,32 +23,20 @@ const errors: Record<string, string> = {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string; error?: string }>;
+  searchParams: Promise<{ mode?: string; error?: string; notice?: string }>;
 }) {
-  const session = await auth();
-  if (session?.user?.workspaceId) redirect("/counter");
+  // Check the account still exists, not just the cookie: a session for a deleted user or workspace
+  // would otherwise bounce between here and /counter forever.
+  if (await workspaceContext()) redirect("/counter");
 
   const params = await searchParams;
   const mode = params.mode === "signup" ? "signup" : "login";
   const error = params.error ? errors[params.error] : undefined;
+  const notice = params.notice ? notices[params.notice] : undefined;
+  const canReset = passwordResetAvailable();
 
   return (
-    <main className="flex min-h-dvh flex-col bg-paper">
-      <section className="overflow-hidden bg-sign text-paper">
-        <div className="mx-auto flex max-w-6xl justify-end px-6 pt-6 sm:px-10">
-          <PublicNav />
-        </div>
-        <h1 className="mx-auto max-w-6xl px-6 pb-20 pt-6 font-sign text-[clamp(5rem,18vw,10.5rem)] leading-[0.76] tracking-[-0.06em] sm:px-10">
-          MusterLog
-        </h1>
-      </section>
-      <section className="mx-auto flex max-w-6xl flex-col items-start gap-10 px-6 py-10 sm:px-10">
-        <div className="max-w-md">
-          <p className="font-sign text-[2rem] leading-[1.05] tracking-[-0.035em]">
-            See the deal that stalled, before it goes cold.
-          </p>
-        </div>
-        <div className="w-full max-w-sm border-2 border-sign bg-paper p-5 shadow-[7px_7px_0_#102033]">
+    <AuthFrame lede="See the deal that stalled, before it goes cold.">
           <div className="flex gap-5 text-sm">
             <Link href="/" className={mode === "login" ? "border-b-2 border-ink pb-0.5" : "text-muted"}>
               Log in
@@ -52,6 +45,7 @@ export default async function Home({
               Open a workspace
             </Link>
           </div>
+          {notice ? <p className="mt-4 text-sm">{notice}</p> : null}
           {error ? <p className="mt-4 text-sm text-lacquer">{error}</p> : null}
           {mode === "signup" ? (
             <form action={signup} className="mt-6 space-y-4">
@@ -67,14 +61,19 @@ export default async function Home({
             <form action={login} className="mt-6 space-y-4">
               <Field name="email" label="Email" type="email" autoComplete="email" />
               <Field name="password" label="Password" type="password" autoComplete="current-password" />
-              <button type="submit" className={buttonClass}>
-                Enter
-              </button>
+              <div className="flex items-center justify-between gap-4">
+                <button type="submit" className={buttonClass}>
+                  Enter
+                </button>
+                {canReset ? (
+                  <Link href="/reset" className="text-sm text-muted hover:text-ink">
+                    Forgot password?
+                  </Link>
+                ) : null}
+              </div>
             </form>
           )}
-        </div>
-      </section>
-    </main>
+    </AuthFrame>
   );
 }
 

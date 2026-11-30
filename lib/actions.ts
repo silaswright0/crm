@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -15,9 +15,14 @@ import { isEmail, text } from "@/lib/format";
 import { isMailProblem } from "@/lib/mail";
 import * as book from "@/lib/book";
 import { isRecordId } from "@/lib/ids";
-import { allowClient } from "@/lib/rate-limit";
+import { after } from "next/server";
+import { allow, allowClient } from "@/lib/rate-limit";
+import { completeReset, passwordProblem, requestReset } from "@/lib/password-reset";
+import { passwordResetAvailable } from "@/lib/system-mail";
+import { billingConfigured, createCheckout, type BillingInterval } from "@/lib/billing";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
+import { tokenHash as hashToken } from "@/lib/tokens";
 import type { PipelineKind, Plan } from "@/lib/types";
 
 function refresh() {
@@ -66,16 +71,23 @@ async function enter(email: string, password: string, failure: string) {
 }
 
 const MCP_ISSUED = "ml_mcp_issued";
+const HOOK_ISSUED = "ml_hook_issued";
 const HOUR_MS = 60 * 60 * 1000;
 
-function issuedCookie(maxAge: number) {
+function issuedCookie(maxAge: number, path = "/mcp") {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
     secure: (process.env.APP_URL ?? "").startsWith("https://"),
-    path: "/mcp",
+    path,
     maxAge,
   };
+}
+
+/** A new webhook token is stored only as a hash, so it rides a two-minute cookie to be shown once. */
+async function issueHookToken(id: string, token: string) {
+  const jar = await cookies();
+  jar.set(HOOK_ISSUED, `${id}.${token}`, issuedCookie(120, "/automations"));
 }
 
 export async function signup(formData: FormData) {
@@ -88,7 +100,8 @@ export async function signup(formData: FormData) {
   if (!name || !workspaceName || !password) {
     redirect("/?mode=signup&error=missing");
   }
-  if (password.length < 10 || password.length > 200) redirect("/?mode=signup&error=password");
+  // bcrypt reads only the first 72 bytes, so a longer password would silently stop counting past that.
+  if (password.length < 10 || Buffer.byteLength(password, "utf8") > 72) redirect("/?mode=signup&error=password");
   if (!isEmail(email)) redirect("/?mode=signup&error=email");
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
@@ -124,7 +137,41 @@ export async function login(formData: FormData) {
   const password = String(formData.get("password") ?? "");
   if (!isEmail(email)) redirect("/?error=email");
   if (!password) redirect("/?error=CredentialsSignin");
+  // Per-address cap too, so guessing one account's password from many IPs still slows down.
+  if (!allow(`login-email:${email}`, 10, HOUR_MS)) redirect("/?error=slow");
   await enter(email, password, "/?error=CredentialsSignin");
+}
+
+export async function requestPasswordReset(formData: FormData) {
+  if (!passwordResetAvailable()) redirect("/");
+  if (!(await allowClient("reset", 5, HOUR_MS))) redirect("/reset?error=slow");
+  const email = text(formData.get("email")).toLowerCase();
+  if (!isEmail(email)) redirect("/reset?error=email");
+  // Same answer, and roughly the same time, whether or not the email has an account: the lookup and
+  // the mail happen after the response has gone.
+  if (allow(`reset-email:${email}`, 3, HOUR_MS)) {
+    after(async () => {
+      try {
+        await requestReset(email);
+      } catch (error) {
+        console.error("password reset request failed", error instanceof Error ? error.message : "unknown");
+      }
+    });
+  }
+  redirect("/reset?sent=1");
+}
+
+export async function completePasswordReset(formData: FormData) {
+  const token = text(formData.get("token"));
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  if (!/^[0-9a-f]{64}$/.test(token)) redirect("/reset?error=link");
+  if (!(await allowClient("reset-complete", 20, HOUR_MS))) redirect(`/reset/${token}?error=slow`);
+  if (password !== confirm) redirect(`/reset/${token}?error=match`);
+  if (passwordProblem(password)) redirect(`/reset/${token}?error=password`);
+  const result = await completeReset(token, password);
+  if (!result.ok) redirect(result.code === "link" ? "/reset?error=link" : `/reset/${token}?error=${result.code}`);
+  redirect("/?notice=reset");
 }
 
 export async function logout() {
@@ -359,7 +406,7 @@ export async function mintMcpToken() {
   const session = await proWorkspace();
   if (!session) return;
   const token = `ml_${randomBytes(32).toString("hex")}`;
-  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const tokenHash = hashToken(token);
   await db
     .insert(mcpTokens)
     .values({
@@ -375,11 +422,6 @@ export async function mintMcpToken() {
   jar.set(MCP_ISSUED, token, issuedCookie(120));
   refresh();
   redirect("/mcp");
-}
-
-export async function clearIssuedMcpToken() {
-  const jar = await cookies();
-  jar.set(MCP_ISSUED, "", issuedCookie(0));
 }
 
 export async function disconnectGoogleMail() {
@@ -401,7 +443,12 @@ export async function saveMailAccount(formData: FormData) {
     password: String(formData.get("password") ?? ""),
     fromAddress: text(formData.get("fromAddress")),
   });
-  if (!result.ok) return;
+  if (!result.ok) {
+    if (result.code === "host-port" || result.code === "host-blocked" || result.code === "reach") {
+      redirect(`/mail?box=config&error=${result.code}`);
+    }
+    return;
+  }
   refresh();
   redirect("/mail");
 }
@@ -456,7 +503,19 @@ export async function createWebhookAutomation(formData: FormData) {
     if (result.code === "delay") redirect("/automations?error=delay");
     return;
   }
+  await issueHookToken(result.data.id, result.data.webhookToken);
   refresh();
+  redirect("/automations");
+}
+
+export async function rotateWebhookToken(formData: FormData) {
+  const session = await proWorkspace();
+  if (!session) return;
+  const result = await book.rotateWebhookToken(session.workspace.id, text(formData.get("id")));
+  if (!result.ok) return;
+  await issueHookToken(result.data.id, result.data.webhookToken);
+  refresh();
+  redirect("/automations");
 }
 
 export async function deleteAutomation(formData: FormData) {
@@ -472,6 +531,22 @@ export async function renameWorkspace(formData: FormData) {
   const result = await book.renameWorkspace(workspace.id, text(formData.get("name")));
   if (!result.ok) return;
   refresh();
+}
+
+/** Starts an embedded Stripe Checkout for Pro and hands its client secret to the popup. The plan only
+ * changes when Stripe confirms payment (webhook, or the return to /settings), never here. */
+export async function startCheckout(interval: BillingInterval): Promise<{ clientSecret: string } | { error: string }> {
+  const { workspace, user } = await requireWorkspace();
+  if (!billingConfigured()) return { error: "Billing is not set up on this server yet." };
+  if (interval !== "month" && interval !== "year") return { error: "Choose monthly or yearly." };
+  if (workspace.plan === "pro") return { error: "This book is already on Pro." };
+  if (!allow(`checkout:${workspace.id}`, 10, HOUR_MS)) return { error: "Wait a few minutes, then try again." };
+  try {
+    return { clientSecret: await createCheckout(workspace, user.email, interval) };
+  } catch (error) {
+    console.error("checkout failed", error instanceof Error ? error.message : "unknown");
+    return { error: "Checkout could not start. Try again in a moment." };
+  }
 }
 
 export async function setPlan(formData: FormData) {

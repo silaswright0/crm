@@ -9,6 +9,14 @@ export function hasMailboxScope(scope: string | null | undefined) {
   return (scope ?? "").split(/\s+/).includes(MAILBOX_SCOPE);
 }
 
+/** Google mail sign-in stays hidden on a public host until GOOGLE_MAIL_ENABLED=1. It asks for the
+ * restricted https://mail.google.com/ scope, which Google only grants outside a 100-user test list
+ * after app verification and a yearly security assessment. Local runs show it so it can be built on.
+ * Books that already connected keep sending; only new sign-ins are hidden. */
+export function googleMailEnabled() {
+  return process.env.NODE_ENV !== "production" || process.env.GOOGLE_MAIL_ENABLED === "1";
+}
+
 export function googleMailConfigured() {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.AUTH_SECRET);
 }

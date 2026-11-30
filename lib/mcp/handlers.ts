@@ -327,8 +327,9 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       delayHours: rule.delayHours % 24,
       subject: rule.subject,
       body: rule.body,
-      hookUrl: rule.webhookToken ? hookEndpoint() : null,
-      authorization: rule.webhookToken ? `Bearer ${rule.webhookToken}` : null,
+      hookUrl: rule.triggerKind === "webhook" ? hookEndpoint() : null,
+      // The token itself is only returned by create_webhook_automation; it is stored as a hash.
+      tokenEndsWith: rule.webhookTokenHint,
     }));
   },
   async create_stage_automation(workspaceId, args) {

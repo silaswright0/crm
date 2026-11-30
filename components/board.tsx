@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
-import { createCard, moveCard, moveStage } from "@/lib/actions";
+import { createCard, moveCard } from "@/lib/actions";
 import { money } from "@/lib/format";
 import type { BoardCard, BoardStage, PipelineKind } from "@/lib/types";
-import { AddColumn, shiftStages } from "@/components/columns";
+import { AddColumn, useStageOrder } from "@/components/columns";
 import { CardMenu, ColumnMenu } from "@/components/menus";
 import { QuietMark, buttonClass, fieldClass } from "@/components/ui";
 
@@ -23,17 +23,7 @@ export function Board({
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState<string | null>(null);
-  const [order, setOrder] = useState(stages);
-  const signature = stages.map((stage) => `${stage.id}:${stage.position}`).join();
-
-  useEffect(() => {
-    setOrder(stages);
-  }, [signature, stages]);
-
-  function onMove(stageId: string, direction: "left" | "right") {
-    setOrder((current) => shiftStages(current, stageId, direction));
-    void moveStage(stageId, direction).then(() => router.refresh());
-  }
+  const [order, onMove] = useStageOrder(stages);
   const dragged = useRef(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
 

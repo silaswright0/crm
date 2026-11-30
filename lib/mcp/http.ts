@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { mcpTokens, users, workspaces } from "@/lib/db/schema";
 import { mcpTools } from "@/lib/mcp/catalog";
 import { callTool, ToolError, toolNames } from "@/lib/mcp/handlers";
+import { tokenHash } from "@/lib/tokens";
 
 const PROTOCOL = "2025-03-26";
 
@@ -21,10 +21,6 @@ for (const tool of mcpTools) {
   if (!toolNames.has(tool.name)) {
     throw new Error(`Missing MCP handler ${tool.name}`);
   }
-}
-
-function tokenHash(token: string) {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 async function workspaceForToken(header: string | null) {

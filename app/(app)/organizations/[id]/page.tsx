@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateOrganization } from "@/lib/actions";
 import { getOrganization } from "@/lib/db/queries";
+import { organizationDomain } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
 import { NextPanel, NoteComposer, RecordFrame, RelatedLinks, Timeline } from "@/components/record";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui";
@@ -13,7 +14,8 @@ export default async function OrganizationPage({ params }: { params: Promise<{ i
   if (!record) notFound();
 
   const { organization } = record;
-  const domain = organization.domain?.replace(/^https?:\/\//, "");
+  // Re-checked here too: a domain saved before validation existed stays in the field but is never linked.
+  const domain = organizationDomain(organization.domain);
 
   return (
     <RecordFrame

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { addStage, moveStage } from "@/lib/actions";
 import type { BoardStage, PipelineKind } from "@/lib/types";
@@ -20,6 +20,28 @@ export function shiftStages(stages: BoardStage[], stageId: string, direction: "l
       return stage;
     })
     .sort((a, b) => a.position - b.position);
+}
+
+type StageMove = { stageId: string; direction: "left" | "right" };
+
+/** Stage order with optimistic moves. The server's `stages` stays the source of truth: a move shows at
+ * once, then gives way to whatever the server returns (renames included), and a move the server
+ * refused snaps back on its own, with no effect copying props into state. */
+export function useStageOrder(stages: BoardStage[]) {
+  const router = useRouter();
+  const [order, applyMove] = useOptimistic(stages, (current: BoardStage[], move: StageMove) =>
+    shiftStages(current, move.stageId, move.direction),
+  );
+
+  function onMove(stageId: string, direction: "left" | "right") {
+    startTransition(async () => {
+      applyMove({ stageId, direction });
+      await moveStage(stageId, direction);
+      router.refresh();
+    });
+  }
+
+  return [order, onMove] as const;
 }
 
 export function ColumnNotice({ column }: { column?: string }) {
@@ -73,18 +95,7 @@ export function ColumnShelf({
   kind: PipelineKind;
   stages: BoardStage[];
 }) {
-  const router = useRouter();
-  const [order, setOrder] = useState(stages);
-  const signature = stages.map((stage) => `${stage.id}:${stage.position}`).join();
-
-  useEffect(() => {
-    setOrder(stages);
-  }, [signature, stages]);
-
-  function onMove(stageId: string, direction: "left" | "right") {
-    setOrder((current) => shiftStages(current, stageId, direction));
-    void moveStage(stageId, direction).then(() => router.refresh());
-  }
+  const [order, onMove] = useStageOrder(stages);
 
   return (
     <div className="mb-8 flex flex-wrap items-end gap-6">

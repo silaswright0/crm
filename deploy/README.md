@@ -1,12 +1,16 @@
 # Run MusterLog on a DigitalOcean droplet
 
-A 2 GB Ubuntu droplet is enough for the app and Postgres together. Postgres stays on the same server. Later, a managed database is a swap of `DATABASE_URL`.
+One droplet runs the web app and Postgres together with Docker Compose, and Caddy in front of them for HTTPS. Moving to a managed database later is a change of `DATABASE_URL`.
 
-## 1. Droplet and DNS
+## 1. Droplet, DNS, and firewall
 
-Create an Ubuntu 24.04 droplet with 2 GB of memory. Point an A record at its address, for example `crm.example.com`.
+Create an Ubuntu 24.04 droplet with at least 2 GB of memory, with an SSH key rather than a password. Point an A record at its address, for example `crm.example.com`.
 
-## 2. Docker
+Add a DigitalOcean Cloud Firewall that allows inbound **22, 80, and 443** only. Compose binds Postgres and the web app to `127.0.0.1`, so they are not reachable from outside anyway; the firewall keeps it that way if a port mapping changes.
+
+Turn on droplet backups, or schedule a `pg_dump` (see [Backups](#backups)).
+
+## 2. Docker and swap
 
 ```bash
 sudo apt-get update
@@ -17,37 +21,59 @@ sudo usermod -aG docker "$USER"
 
 Open a new shell so the docker group applies.
 
-## 3. The app
-
-Copy this project onto the droplet. In the project folder, create `.env`:
+On a 2 GB droplet, add swap before the first build, or `next build` can run out of memory:
 
 ```bash
-AUTH_SECRET=$(openssl rand -base64 32)
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
+## 3. Configuration
+
+Copy this project onto the droplet (`git clone`, or `scp`). In the project folder, write `.env`. Compose reads `.env` as plain text and does not run commands in it, so generate the secrets with the shell while writing the file:
+
+```bash
+cat > .env <<EOF
 APP_URL=https://crm.example.com
-POSTGRES_PASSWORD=$(openssl rand -base64 24)
+AUTH_SECRET=$(openssl rand -base64 32)
+SECRETS_KEY=$(openssl rand -base64 32)
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+EOF
+chmod 600 .env
 ```
 
-`DATABASE_URL` is set inside Compose and points at the `postgres` service. Do not put the database on the public internet. With `APP_URL` set to the public site, `/preview` is not served. That page, including the plan switch, is only there when `APP_URL` is localhost: a local run, or a clone. The published Postgres port is for a machine you control. On the droplet, remove the `ports` mapping under `postgres` in `docker-compose.yml` if you do not want `5432` reachable.
+These four are required. The app refuses to start in production without an https `APP_URL`, an `AUTH_SECRET` of at least 32 characters, and a `SECRETS_KEY` that differs from it. `SECRETS_KEY` encrypts saved mailbox passwords: keep it, because changing it later makes those unreadable. `POSTGRES_PASSWORD` is hex because it goes into a database URL. `DATABASE_URL` itself is set by Compose and points at the `postgres` service.
 
-Build and start:
+Then add what you need from [.env.example](../.env.example), which describes every variable:
+
+**Server mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).** Sends password reset links. Without `SMTP_HOST` and `MAIL_FROM`, the "Forgot password?" link is hidden. Use a sending domain with SPF and DKIM set up, or the links land in spam. This account is not lent to books for their own letters unless you set `SMTP_SHARED=1`; leave that off on a public instance.
+
+**Pro billing (`STRIPE_*`, five values).** Without all five, Settings says billing is not set up and nobody can reach Pro. In the Stripe Dashboard:
+
+1. Create a product with two recurring Prices: CAD 7.99 / month and CAD 79.99 / year. Their ids go in `STRIPE_PRICE_MONTHLY` and `STRIPE_PRICE_YEARLY`.
+2. Add a webhook endpoint at `https://crm.example.com/api/stripe/webhook` with the events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.paused`, and `customer.subscription.resumed`. Its signing secret goes in `STRIPE_WEBHOOK_SECRET`.
+3. Turn on the Customer portal (Settings › Billing › Customer portal) with cancellation allowed. "Manage billing" and the Free card in Settings open it.
+4. Copy the secret and publishable keys into `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY`.
+
+Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
+
+**Google sign-in for Gmail (`GOOGLE_MAIL_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).** Hidden until `GOOGLE_MAIL_ENABLED=1`. It asks for the restricted `https://mail.google.com/` scope, which Google only allows beyond 100 test users after app verification and a yearly security assessment. The redirect URI is `https://crm.example.com/api/google/mail/callback`. Until then, Gmail users save `smtp.gmail.com`, port 587, and an app password in the mail host form.
+
+**Mail hosts that books save** must resolve to public addresses and use port 25, 465, 587, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
+
+## 4. Build and start
 
 ```bash
-docker compose up -d --build
+docker compose --profile guard up -d --build
 ```
 
-The web container applies the SQL files in `drizzle/` on boot, then listens on port 3000.
+The web container applies any new SQL files in `drizzle/` on boot, then listens on `127.0.0.1:3000`. If a required setting is missing, it exits and the reason is the last line of `docker compose logs web`.
 
-`disk-guard` watches free space on the database disk. Container logs are capped at 30 MB each so the logs themselves do not fill the disk. When less than 1 GB is free, the guard stops the app, then asks Postgres to shut down. That shutdown still has room to finish its checkpoint. The containers stay stopped (`restart: unless-stopped` does not bring them back). Free some disk, then start again:
+`--profile guard` also starts `disk-guard`. It watches free space on the database disk. When less than 1 GB is free, it stops the app, then asks Postgres to shut down while there is still room to finish its checkpoint. The containers stay stopped (`restart: unless-stopped` does not bring them back). Free some disk, then start again with the same command. Set `DISK_FREE_MIN_BYTES` in `.env` to change the cutoff. The guard mounts the Docker socket, so it can stop containers on this machine; it is not published to the internet. Container logs are capped at 30 MB each so the logs themselves do not fill the disk.
 
-```bash
-docker compose up -d
-```
+## 5. HTTPS with Caddy
 
-Set `DISK_FREE_MIN_BYTES` in `.env` to change the cutoff. The guard can stop containers on this machine. It is not published to the internet.
-
-## 4. HTTPS with Caddy
-
-Install Caddy, then use `deploy/Caddyfile`. Set the domain and start it:
+Install Caddy:
 
 ```bash
 sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https
@@ -57,27 +83,61 @@ sudo apt-get update
 sudo apt-get install -y caddy
 ```
 
+Put your domain into `deploy/Caddyfile` and reload:
+
 ```bash
-export DOMAIN=crm.example.com
-sudo mkdir -p /etc/caddy
-envsubst < deploy/Caddyfile | sudo tee /etc/caddy/Caddyfile
+DOMAIN=crm.example.com
+sed "s/{\$DOMAIN}/$DOMAIN/" deploy/Caddyfile | sudo tee /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-`envsubst` is in `gettext`. Caddy asks Let’s Encrypt for a certificate and proxies to `localhost:3000`.
+Caddy gets a certificate from Let's Encrypt and proxies to `localhost:3000`.
 
-Open `https://crm.example.com`, create a workspace, and sign in. The first book is already filled with a sample studio so the boards are not empty.
+Open `https://crm.example.com`, open a workspace, and sign in. Every new book starts with a sample studio so the boards are not empty. New workspaces are on Free; Pro opens through Settings once billing is set up.
 
-Mail and Agents stay locked on the Free plan. Settings has a local plan toggle for preview. It takes no card, and it does not send mail or open an agent connection.
+## Updating
+
+```bash
+git pull
+docker compose --profile guard up -d --build
+```
+
+New migrations run on boot. Back up the database first (below).
+
+## Backups
+
+The database lives in the `pgdata` Docker volume. Droplet backups cover it. For a file you can restore anywhere:
+
+```bash
+docker compose exec -T postgres pg_dump -U busyns -Fc busyns > musterlog-$(date +%F).dump
+```
+
+Copy dumps off the droplet (for example to DigitalOcean Spaces), and try a restore once before launch:
+
+```bash
+docker compose exec -T postgres pg_restore -U busyns -d busyns --clean --if-exists < musterlog-YYYY-MM-DD.dump
+```
+
+## Limits
+
+MusterLog runs as one web process. Rate limits, the mailbox sync cache, and the hourly letter scheduler live in its memory, so run one `web` container.
 
 ## Local development
 
 Start only Postgres, migrate, and run the Next.js dev server:
 
 ```bash
+cp .env.example .env
 docker compose up -d postgres
+npm install
 npm run db:migrate
 npm run dev
 ```
 
-Copy `.env.example` to `.env` first. `APP_URL` should be `http://localhost:3000`.
+Keep `APP_URL=http://localhost:3000` in `.env`. Locally:
+
+- `SECRETS_KEY` may be left out; it falls back to `AUTH_SECRET`.
+- Password reset links are printed to the dev server's terminal when `SMTP_HOST` is not set.
+- `/preview` has a plan switch that flips a book between Free and Pro without a card. Settings has the same switch while no Stripe keys are set; with test keys set, it uses Stripe Checkout instead. To test the webhook locally, use the Stripe CLI: `stripe listen --forward-to localhost:3000/api/stripe/webhook`, and put the secret it prints in `STRIPE_WEBHOOK_SECRET`.
+- Google sign-in is shown so it can be built on. Without `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, the Mail page says what to set.
+- Mail hosts on private addresses (a local mail catcher, say) are allowed.

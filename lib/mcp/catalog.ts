@@ -248,7 +248,7 @@ export const mcpTools: McpToolDef[] = [
     },
     ["to", "subject", "body"],
   ),
-  tool("Automations", "list_automations", "The rules on this book.", false),
+  tool("Automations", "list_automations", "The rules on this book. Webhook tokens are not listed: create_webhook_automation returns one once, and tokenEndsWith tells them apart.", false),
   tool(
     "Automations",
     "create_stage_automation",
@@ -267,7 +267,7 @@ export const mcpTools: McpToolDef[] = [
   tool(
     "Automations",
     "create_webhook_automation",
-    "One letter, queued when a form POSTs an email to the hook URL. The wait is whole days and hours, up to 90 days. Due letters leave on the hour. Only 128 webhook automations per org.",
+    "One letter, queued when a form POSTs an email to the hook URL. The wait is whole days and hours, up to 90 days. Due letters leave on the hour. Only 128 webhook automations per org. The Authorization header is returned only in this reply.",
     true,
     {
       name: textField("Rule name."),

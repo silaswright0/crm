@@ -5,6 +5,7 @@ declare module "next-auth" {
     user: {
       id: string;
       workspaceId: string;
+      signedInAt: number;
     } & DefaultSession["user"];
   }
 
@@ -16,5 +17,6 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     workspaceId?: string;
+    signedInAt?: number;
   }
 }

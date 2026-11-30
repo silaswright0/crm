@@ -77,3 +77,23 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function isEmail(value: string) {
   return EMAIL.test(value);
 }
+
+const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+
+/** "https://Acme.com/about" -> "acme.com". Returns null for anything that is not a plain public host
+ * name, so a stored domain can be linked as https://<domain> without pointing somewhere else
+ * ("@evil.com", "acme.com@evil.com", "javascript:..."). */
+export function organizationDomain(value: string | null | undefined) {
+  if (!value) return null;
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .split(/[/?#]/, 1)[0]
+    .replace(/\.$/, "");
+  if (!host || host.length > 253) return null;
+  const labels = host.split(".");
+  if (labels.length < 2 || !labels.every((label) => DOMAIN_LABEL.test(label))) return null;
+  if (!/^(xn--[a-z0-9-]+|[a-z]{2,63})$/.test(labels[labels.length - 1])) return null;
+  return host;
+}

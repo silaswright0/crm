@@ -1,6 +1,9 @@
+import { redirect } from "next/navigation";
 import { renameWorkspace, setPlan } from "@/lib/actions";
+import { billingConfigured, publishableKey, syncCheckout } from "@/lib/billing";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
+import { UpgradeToPro } from "@/components/billing";
 import { PageHeader, buttonClass, fieldClass, labelClass } from "@/components/ui";
 
 const tiers = [
@@ -18,9 +21,40 @@ const tiers = [
   },
 ] as const;
 
-export default async function SettingsPage() {
+const billingChoices = [
+  { interval: "month" as const, label: "Monthly", price: "$7.99 CAD / month" },
+  { interval: "year" as const, label: "Yearly", price: "$79.99 CAD / year" },
+];
+
+const billingNotes: Record<string, string> = {
+  open: "Pro is open. Thank you.",
+  pending: "Payment is still being confirmed. Pro opens as soon as Stripe says it went through.",
+  none: "This book has no billing account yet.",
+};
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ billing?: string }>;
+}) {
   const { workspace, user } = await requireWorkspace();
-  const local = planSwitchAllowed();
+  const params = await searchParams;
+  const billing = billingConfigured();
+
+  // Stripe sends the browser back here with ?billing=<checkout session id>. Read that session now so
+  // Pro opens without waiting for the webhook, then drop the id from the address bar.
+  if (billing && params.billing?.startsWith("cs_")) {
+    let opened = false;
+    try {
+      opened = await syncCheckout(workspace.id, params.billing);
+    } catch (error) {
+      console.error("checkout sync failed", error instanceof Error ? error.message : "unknown");
+    }
+    redirect(`/settings?billing=${opened ? "open" : "pending"}`);
+  }
+  const note = params.billing ? billingNotes[params.billing] : undefined;
+  // Without Stripe keys, a local run keeps the old free switch so Pro pages can still be built.
+  const local = !billing && planSwitchAllowed();
 
   return (
     <div>
@@ -37,6 +71,18 @@ export default async function SettingsPage() {
         </form>
         <section>
           <h2 className="font-sign text-2xl tracking-[-0.03em]">Subscription</h2>
+          {note ? <p className="mt-2 text-sm text-lacquer">{note}</p> : null}
+          {!billing && !local ? (
+            <p className="mt-2 text-sm text-muted">Billing is not set up on this server yet.</p>
+          ) : null}
+          {billing && workspace.stripeCustomerId ? (
+            <p className="mt-2 text-sm">
+              <a href="/api/billing/portal" className="text-lacquer underline underline-offset-2">
+                Manage billing
+              </a>
+              <span className="text-muted"> · card, invoices, monthly or yearly, cancel</span>
+            </p>
+          ) : null}
           <div className="mt-4 grid grid-cols-2 gap-3">
             {tiers.map((tier) => {
               const current = workspace.plan === tier.id;
@@ -77,6 +123,27 @@ export default async function SettingsPage() {
               }
 
               const shaded = "h-full w-full border border-line bg-paper-2 px-4 py-4 text-left text-muted";
+              const hover = "transition-colors hover:border-ink hover:bg-paper hover:text-ink";
+              if (billing && tier.id === "pro") {
+                return (
+                  <UpgradeToPro
+                    key={tier.id}
+                    publishableKey={publishableKey()}
+                    choices={billingChoices}
+                    className={`${shaded} ${hover}`}
+                  >
+                    {body}
+                  </UpgradeToPro>
+                );
+              }
+              if (billing && tier.id === "free" && workspace.stripeCustomerId) {
+                // Leaving Pro goes through Stripe, so the subscription is cancelled where it is billed.
+                return (
+                  <a key={tier.id} href="/api/billing/portal" className={`block ${shaded} ${hover}`}>
+                    {body}
+                  </a>
+                );
+              }
               if (!local) {
                 return (
                   <article key={tier.id} className={shaded}>
@@ -91,7 +158,7 @@ export default async function SettingsPage() {
                     type="submit"
                     name="plan"
                     value={tier.id}
-                    className={`${shaded} transition-colors hover:border-ink hover:bg-paper hover:text-ink`}
+                    className={`${shaded} ${hover}`}
                   >
                     {body}
                   </button>

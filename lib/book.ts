@@ -16,9 +16,11 @@ import {
   stages,
   workspaces,
 } from "@/lib/db/schema";
-import { isEmail, parseDollars, todayISO } from "@/lib/format";
+import { isEmail, organizationDomain, parseDollars, todayISO } from "@/lib/format";
 import { isRecordId } from "@/lib/ids";
+import { tokenHash as webhookTokenHash } from "@/lib/tokens";
 import { deliverMail, mailDeliveryFor, mailProblems, type MailProblem } from "@/lib/mail";
+import { checkMailHost } from "@/lib/mail-host";
 import { enqueueStageLetters } from "@/lib/schedule";
 import { ONBOARDING_STEPS } from "@/lib/pipelines";
 import type { PipelineKind } from "@/lib/types";
@@ -38,6 +40,14 @@ function ok<T>(data: T): BookResult<T> {
 
 function err(error: string, code?: BookErr["code"], kind?: PipelineKind): BookErr {
   return { ok: false, error, code, kind };
+}
+
+const DOMAIN_ERROR = "Use a domain like example.com.";
+
+/** null for a blank field, the cleaned host name, or undefined when it is not a domain. */
+function domainInput(value: string) {
+  if (!value.trim()) return null;
+  return organizationDomain(value) ?? undefined;
 }
 
 function hasDbCode(error: unknown, code: string) {
@@ -161,10 +171,12 @@ export async function updatePerson(
 export async function createOrganization(workspaceId: string, input: { name: string; domain: string }) {
   const name = input.name.trim();
   if (!name) return err("A name is required.", "invalid");
+  const domain = domainInput(input.domain);
+  if (domain === undefined) return err(DOMAIN_ERROR, "invalid");
 
   const [organization] = await db
     .insert(organizations)
-    .values({ workspaceId, name, domain: input.domain.trim() || null })
+    .values({ workspaceId, name, domain })
     .returning({ id: organizations.id });
   if (!organization) return err("Could not add the organization.");
 
@@ -184,12 +196,14 @@ export async function updateOrganization(
   const id = recordId(input.id);
   const name = input.name.trim();
   if (!id || !name) return err("An organization and a name are required.", "invalid");
+  const domain = domainInput(input.domain);
+  if (domain === undefined) return err(DOMAIN_ERROR, "invalid");
 
   const [organization] = await db
     .update(organizations)
     .set({
       name,
-      domain: input.domain.trim() || null,
+      domain,
       industry: input.industry.trim() || null,
       updatedAt: new Date(),
     })
@@ -703,6 +717,8 @@ export async function saveMailHost(
   if (!host || !fromAddress || !Number.isInteger(port) || port < 1 || port > 65535) {
     return err("A host, a port, and a from address are required.", "invalid");
   }
+  const reachable = await checkMailHost(host, port);
+  if (!reachable.ok) return err(mailProblems[reachable.problem].text, reachable.problem);
 
   const [existing] = await db
     .select({ password: mailAccounts.password })
@@ -868,7 +884,7 @@ export async function createWebhookAutomation(
     .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "webhook")));
   if ((held?.n ?? 0) >= 128) return err("Only 128 webhook automations per org.", "full");
 
-  const webhookToken = randomBytes(16).toString("hex");
+  const webhookToken = newWebhookToken();
   const [rule] = await db
     .insert(automations)
     .values({
@@ -878,11 +894,29 @@ export async function createWebhookAutomation(
       delayHours: wait,
       subject,
       body,
-      webhookToken,
+      webhookTokenHash: webhookTokenHash(webhookToken),
+      webhookTokenHint: webhookToken.slice(-4),
     })
     .returning({ id: automations.id });
   if (!rule) return err("Could not save the rule.");
   return ok({ id: rule.id, webhookToken });
+}
+
+/** Replace a webhook rule's token. The old one stops working at once; the new one is returned only here. */
+export async function rotateWebhookToken(workspaceId: string, id: string) {
+  if (!recordId(id)) return err("A rule is required.", "invalid");
+  const webhookToken = newWebhookToken();
+  const [rule] = await db
+    .update(automations)
+    .set({ webhookTokenHash: webhookTokenHash(webhookToken), webhookTokenHint: webhookToken.slice(-4) })
+    .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "webhook")))
+    .returning({ id: automations.id });
+  if (!rule) return err("That webhook rule is not on this book.", "missing");
+  return ok({ id: rule.id, webhookToken });
+}
+
+function newWebhookToken() {
+  return randomBytes(16).toString("hex");
 }
 
 export async function deleteAutomation(workspaceId: string, id: string) {

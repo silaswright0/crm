@@ -17,7 +17,7 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-const sql = postgres(process.env.DATABASE_URL, { max: 1 });
+const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 
 await sql`create table if not exists schema_migrations (id text primary key, applied_at timestamptz not null default now())`;
 
@@ -31,8 +31,11 @@ const files = readdirSync(dir)
 for (const name of files) {
   const id = name.replace(/\.sql$/, "");
   if (seen.has(id)) continue;
-  await sql.unsafe(readFileSync(new URL(name, dir), "utf8"));
-  await sql`insert into schema_migrations (id) values (${id})`;
+  // One transaction per file: a failure leaves neither half a schema nor a row claiming it applied.
+  await sql.begin(async (tx) => {
+    await tx.unsafe(readFileSync(new URL(name, dir), "utf8"));
+    await tx`insert into schema_migrations (id) values (${id})`;
+  });
   console.log(`Applied ${id}`);
 }
 

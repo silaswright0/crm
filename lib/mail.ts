@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { mailAccounts, messages, people } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { googleMailboxToken } from "@/lib/google-mail";
+import { IMAP_PORT, mailPortAllowed, pinMailHost } from "@/lib/mail-host";
 import { isSealed, open, seal } from "@/lib/secret-box";
 
 export type MailDelivery = {
@@ -15,7 +16,14 @@ export type MailDelivery = {
   password: string;
   fromAddress: string;
   refreshToken: string | null;
+  /** google: the book's Google sign-in. book: a host the book saved. server: this server's SMTP_* settings. */
+  source: "google" | "book" | "server";
 };
+
+/** In production the server's own SMTP account is only lent to books when SMTP_SHARED=1. */
+function serverSmtpShared() {
+  return process.env.NODE_ENV !== "production" || process.env.SMTP_SHARED === "1";
+}
 
 export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery | null> {
   const [row] = await db.select().from(mailAccounts).where(eq(mailAccounts.workspaceId, workspaceId));
@@ -38,6 +46,7 @@ export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery
       password,
       fromAddress: row.fromAddress || row.googleEmail,
       refreshToken,
+      source: "google",
     };
   }
 
@@ -49,9 +58,11 @@ export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery
       password,
       fromAddress: row.fromAddress,
       refreshToken: null,
+      source: "book",
     };
   }
 
+  if (!serverSmtpShared()) return null;
   const host = process.env.SMTP_HOST?.trim();
   const fromAddress = process.env.MAIL_FROM?.trim();
   if (!host || !fromAddress) return null;
@@ -62,6 +73,7 @@ export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery
     password: process.env.SMTP_PASS ?? "",
     fromAddress,
     refreshToken: null,
+    source: "server",
   };
 }
 
@@ -77,7 +89,7 @@ function readSecret(stored: string | null | undefined) {
 export const mailProblems = {
   "second-factor": {
     label: "2-step verification",
-    text: "Gmail received the sign-in password and will not use it for mail. This form cannot ask for the code. Sign in with Google from Config, or save an app password.",
+    text: "Gmail received the sign-in password and will not use it for mail. This form cannot ask for the code. Create an app password in your Google account and save it here instead.",
   },
   google: {
     label: "Google sign-in expired",
@@ -110,6 +122,14 @@ export const mailProblems = {
   send: {
     label: "Letter refused",
     text: "The host refused the letter.",
+  },
+  "host-port": {
+    label: "Port not allowed",
+    text: "Use a mail port: 465, 587, 2525, or 25.",
+  },
+  "host-blocked": {
+    label: "Host not allowed",
+    text: "That host points at a private or local network address. Use your mail provider's public SMTP host.",
   },
 } as const;
 
@@ -251,6 +271,7 @@ async function mailTransport(account: MailDelivery) {
         host: "smtp.gmail.com",
         port: 587,
         secure: false,
+        requireTLS: true,
         auth: {
           type: "OAuth2",
           user: account.username ?? "",
@@ -263,12 +284,26 @@ async function mailTransport(account: MailDelivery) {
     };
   }
 
+  let host = account.host;
+  let servername: string | undefined;
+  if (account.source === "book") {
+    if (!mailPortAllowed(account.port)) return { ok: false as const, problem: "host-port" as const };
+    const pinned = await pinMailHost(account.host);
+    if (!pinned.ok) return { ok: false as const, problem: pinned.reason === "private" ? ("host-blocked" as const) : ("reach" as const) };
+    host = pinned.address;
+    servername = pinned.servername;
+  }
+
+  const secure = account.port === 465;
   return {
     ok: true as const,
     transport: nodemailer.createTransport({
-      host: account.host,
+      host,
+      servername,
       port: account.port,
-      secure: account.port === 465,
+      secure,
+      // Without this, a server (or anyone in the path) that leaves out STARTTLS gets the password in the clear.
+      requireTLS: !secure && !(account.source === "server" && process.env.SMTP_REQUIRE_TLS === "0"),
       auth: account.username ? { user: account.username, pass: account.password } : undefined,
     }),
   };
@@ -277,10 +312,22 @@ async function mailTransport(account: MailDelivery) {
 async function connectImap(account: MailDelivery) {
   if (account.refreshToken) return connectImapToken(account);
   let last: unknown;
-  for (const host of imapHosts(account.host)) {
+  for (const name of imapHosts(account.host)) {
+    let host = name;
+    let servername: string | undefined;
+    if (account.source === "book") {
+      const pinned = await pinMailHost(name);
+      if (!pinned.ok) {
+        last = pinned.reason === "private" ? { code: "host-blocked" } : { code: "ENOTFOUND" };
+        continue;
+      }
+      host = pinned.address;
+      servername = pinned.servername;
+    }
     const client = new ImapFlow({
       host,
-      port: 993,
+      servername,
+      port: IMAP_PORT,
       secure: true,
       auth: { user: account.username ?? "", pass: account.password },
       logger: false,
@@ -302,7 +349,8 @@ async function connectImap(account: MailDelivery) {
       if (error && typeof error === "object" && "authenticationFailed" in error && error.authenticationFailed === true) break;
     }
   }
-  const problem = classifyMailError(last);
+  const problem: MailProblem | "read" =
+    last && typeof last === "object" && "code" in last && last.code === "host-blocked" ? "host-blocked" : classifyMailError(last);
   console.error("mailbox sync failed", problem);
   return { ok: false as const, problem };
 }

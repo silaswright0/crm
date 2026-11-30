@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { disconnectGoogleMail, saveMailAccount, sendMail } from "@/lib/actions";
 import { getMailAccount, listMessages, listPeople } from "@/lib/db/queries";
-import { googleMailConfigured, googleRedirectUri } from "@/lib/google-mail";
+import { googleMailConfigured, googleMailEnabled, googleRedirectUri } from "@/lib/google-mail";
 import { isMailProblem, mailDeliveryFor, mailProblems, shownMailProblem, syncMailbox } from "@/lib/mail";
 import { formatWhen } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
@@ -21,21 +21,25 @@ export default async function MailPage({
     mailDeliveryFor(workspace.id),
   ]);
   const from = delivery?.fromAddress ?? null;
+  // A book that connected Google before the flag went off still sees the block, so it can disconnect.
+  const showGoogle = googleMailEnabled() || Boolean(account?.googleEmail);
+  const hostProblem =
+    params.error === "host-port" || params.error === "host-blocked" || params.error === "reach" ? mailProblems[params.error] : null;
 
   if (!from) {
     return (
       <div>
-        <PageHeader title="Mail" lede="Sign in with Google, or save a mail host." />
+        <PageHeader title="Mail" lede={showGoogle ? "Sign in with Google, or save a mail host." : "Save a mail host to send and read mail."} />
         {paid ? (
           <>
-            <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid />
+            {showGoogle ? <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid /> : null}
             <div className="mb-8 border-l-4 border-lacquer pl-4">
               <p className="font-mono text-[11px] text-lacquer">Host required</p>
               <p className="mt-2 max-w-xl text-sm leading-6">
                 Inbox, Sent, and Write open after Google is connected, or after the host, port, and from address are saved.
               </p>
             </div>
-            <HostForm account={account} paid />
+            <HostForm account={account} paid problem={hostProblem} />
           </>
         ) : (
           <DeskGate locked>
@@ -70,8 +74,8 @@ export default async function MailPage({
         </div>
         {box === "config" ? (
           <div className="space-y-8">
-            <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid={paid} />
-            <HostForm account={account} paid={paid} />
+            {showGoogle ? <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid={paid} /> : null}
+            <HostForm account={account} paid={paid} problem={hostProblem} />
           </div>
         ) : box === "write" ? (
           <form action={sendMail} className="max-w-xl space-y-3">
@@ -179,6 +183,7 @@ function GoogleConnect({ email, notice, paid }: { email: string | null; notice?:
 }
 
 function GoogleSignIn({ className = "" }: { className?: string }) {
+  if (!googleMailEnabled()) return null;
   if (!googleMailConfigured()) {
     return (
       <p className={`max-w-xl text-sm leading-6 text-lacquer ${className}`}>
@@ -214,6 +219,7 @@ function GoogleNotice({ notice }: { notice?: string }) {
 function HostForm({
   account,
   paid,
+  problem = null,
 }: {
   account: {
     host: string;
@@ -223,9 +229,11 @@ function HostForm({
     hasPassword: boolean;
   } | null;
   paid: boolean;
+  problem?: { label: string; text: string } | null;
 }) {
   return (
     <form action={saveMailAccount} className="max-w-xl space-y-3">
+      {problem ? <MailProblemNote problem={problem} /> : null}
       <fieldset disabled={!paid} className="space-y-3">
         <label className="block">
           <span className={labelClass}>Host</span>

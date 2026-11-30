@@ -250,7 +250,7 @@ export async function listAutomations(workspaceId: string) {
       delayHours: automations.delayHours,
       subject: automations.subject,
       body: automations.body,
-      webhookToken: automations.webhookToken,
+      webhookTokenHint: automations.webhookTokenHint,
     })
     .from(automations)
     .leftJoin(stages, eq(automations.stageId, stages.id))

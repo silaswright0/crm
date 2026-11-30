@@ -2,7 +2,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import * as book from "@/lib/book";
-import { GOOGLE_STATE_COOKIE, exchangeGoogleCode, readGoogleState } from "@/lib/google-mail";
+import { GOOGLE_STATE_COOKIE, exchangeGoogleCode, googleMailEnabled, readGoogleState } from "@/lib/google-mail";
 import { requireWorkspace } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,7 @@ function finish(base: string, google: string) {
 }
 
 export async function GET(request: Request) {
+  if (!googleMailEnabled()) return new Response("Not Found", { status: 404 });
   const { workspace } = await requireWorkspace();
   const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
   const url = new URL(request.url);

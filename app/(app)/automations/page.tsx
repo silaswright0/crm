@@ -1,8 +1,10 @@
-import { createStageAutomation, createWebhookAutomation, deleteAutomation } from "@/lib/actions";
+import { cookies } from "next/headers";
+import { createStageAutomation, createWebhookAutomation, deleteAutomation, rotateWebhookToken } from "@/lib/actions";
 import { listAutomationStages, listAutomations } from "@/lib/db/queries";
 import { hookEndpoint } from "@/lib/desk";
 import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
+import { ForgetIssuedToken } from "@/components/forget-issued-token";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
 export default async function AutomationsPage({
@@ -13,6 +15,9 @@ export default async function AutomationsPage({
   const { workspace } = await requireWorkspace();
   const params = await searchParams;
   const paid = workspace.plan === "pro";
+  const issuedCookie = (await cookies()).get("ml_hook_issued")?.value ?? "";
+  const issuedMatch = issuedCookie.match(/^([0-9a-f-]{36})\.([0-9a-f]{32})$/i);
+  const issued = issuedMatch ? { id: issuedMatch[1], token: issuedMatch[2] } : null;
   const [rules, stageChoices] = await Promise.all([
     listAutomations(workspace.id),
     listAutomationStages(workspace.id),
@@ -39,20 +44,40 @@ export default async function AutomationsPage({
                 <p className="font-sign text-2xl leading-none tracking-[-0.03em]">{rule.name}</p>
                 <p className="mt-2 text-sm text-muted">{whenRule(rule)}</p>
                 <p className="mt-2 text-sm">{rule.subject}</p>
-                {rule.triggerKind === "webhook" && rule.webhookToken ? (
+                {rule.triggerKind === "webhook" ? (
                   <div className="mt-2 space-y-1">
                     <p className="break-all font-mono text-[11px] text-muted">{hookEndpoint()}</p>
-                    <p className="break-all font-mono text-[11px] text-muted">{`Authorization: Bearer ${rule.webhookToken}`}</p>
+                    {issued && issued.id === rule.id ? (
+                      <>
+                        <p className="break-all font-mono text-[11px]">{`Authorization: Bearer ${issued.token}`}</p>
+                        <p className="text-[11px] text-lacquer">Copy this token now. It is not shown again.</p>
+                        <ForgetIssuedToken kind="hook" />
+                      </>
+                    ) : (
+                      <p className="break-all font-mono text-[11px] text-muted">
+                        {rule.webhookTokenHint ? `Authorization: Bearer …${rule.webhookTokenHint}` : "No token yet."}
+                      </p>
+                    )}
                     <p className="font-mono text-[11px] text-muted">{`{ "email": "ada@example.com" }`}</p>
                   </div>
                 ) : null}
               </div>
-              <form action={deleteAutomation}>
-                <input type="hidden" name="id" value={rule.id} />
-                <button type="submit" disabled={!paid} className={ghostClass}>
-                  Remove
-                </button>
-              </form>
+              <div className="flex gap-2">
+                {rule.triggerKind === "webhook" ? (
+                  <form action={rotateWebhookToken}>
+                    <input type="hidden" name="id" value={rule.id} />
+                    <button type="submit" disabled={!paid} className={ghostClass}>
+                      New token
+                    </button>
+                  </form>
+                ) : null}
+                <form action={deleteAutomation}>
+                  <input type="hidden" name="id" value={rule.id} />
+                  <button type="submit" disabled={!paid} className={ghostClass}>
+                    Remove
+                  </button>
+                </form>
+              </div>
             </li>
           ))}
         </ul>
