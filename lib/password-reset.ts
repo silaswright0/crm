@@ -15,11 +15,12 @@ export function passwordProblem(password: string) {
   return null;
 }
 
-/** Mail a one-hour reset link if the email has an account. Says nothing either way, so the form
- * cannot be used to learn which emails have accounts. */
-export async function requestReset(email: string) {
+/** Mail a one-hour reset link and report what happened, including when no account uses the email.
+ * Showing that on the form is a product choice: it lets anyone check whether an email has an
+ * account here, so the request is rate-limited per IP and per email (lib/actions.ts). */
+export async function requestReset(email: string): Promise<"no-account" | "sent" | "logged" | "failed"> {
   const [user] = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.email, email));
-  if (!user) return;
+  if (!user) return "no-account";
 
   const token = randomBytes(32).toString("hex");
   await db.transaction(async (tx) => {
@@ -33,7 +34,7 @@ export async function requestReset(email: string) {
   });
 
   const base = (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
-  await sendSystemMail(
+  return sendSystemMail(
     email,
     "Reset your MusterLog password",
     [

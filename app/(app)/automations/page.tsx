@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { createStageAutomation, createWebhookAutomation, deleteAutomation, rotateWebhookToken } from "@/lib/actions";
 import { listAutomationStages, listAutomations } from "@/lib/db/queries";
 import { hookEndpoint } from "@/lib/desk";
+import { mailDeliveryFor } from "@/lib/mail";
 import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
@@ -18,10 +20,13 @@ export default async function AutomationsPage({
   const issuedCookie = (await cookies()).get("ml_hook_issued")?.value ?? "";
   const issuedMatch = issuedCookie.match(/^([0-9a-f-]{36})\.([0-9a-f]{32})$/i);
   const issued = issuedMatch ? { id: issuedMatch[1], token: issuedMatch[2] } : null;
-  const [rules, stageChoices] = await Promise.all([
+  const [rules, stageChoices, delivery] = await Promise.all([
     listAutomations(workspace.id),
     listAutomationStages(workspace.id),
+    paid ? mailDeliveryFor(workspace.id) : Promise.resolve(null),
   ]);
+  // Pro, but nothing to send from: rules still save and card moves still run, but letters fail.
+  const needsMail = paid && !delivery;
 
   return (
     <div>
@@ -30,11 +35,27 @@ export default async function AutomationsPage({
         lede="One rule sends one email. A stage sends it when a card arrives. A webhook sends it when another system calls this book."
       />
       <DeskGate locked={!paid}>
+        {needsMail ? (
+          <div role="status" className="mb-6 border-l-4 border-caution-line bg-caution px-4 py-3 text-caution-ink">
+            <p className="text-sm font-medium">Set up email before letters can go out.</p>
+            <p className="mt-1 text-sm leading-6">
+              Automation emails send from this book&apos;s mailbox, and none is set up yet. Rules still save and card moves still run,
+              but every letter waits and then fails.{" "}
+              <Link href="/mail?box=config" className="font-medium underline underline-offset-2">
+                Set up email on the Mail page
+              </Link>
+              .
+            </p>
+          </div>
+        ) : null}
         {params.error === "hooks" ? (
           <p className="mb-6 text-sm text-lacquer">Only 128 webhook automations per org.</p>
         ) : null}
         {params.error === "delay" ? (
           <p className="mb-6 text-sm text-lacquer">Wait is whole days and hours, up to 90 days.</p>
+        ) : null}
+        {params.error === "move" ? (
+          <p className="mb-6 text-sm text-lacquer">Move the card to a different stage on the same board as the rule&apos;s stage.</p>
         ) : null}
         <ul className="divide-y divide-line border-y border-line">
           {rules.length === 0 ? <li className="py-4 text-sm text-muted">No rules yet.</li> : null}
@@ -103,6 +124,25 @@ export default async function AutomationsPage({
               <Field name="delayHours" label="Wait, in hours" placeholder="0" type="number" min={0} max={23} step={1} />
               <Field name="subject" label="Subject" placeholder="Good to meet you" />
               <BodyField />
+              <div className="space-y-3 border-t border-line pt-4">
+                <h3 className="font-sign text-xl tracking-[-0.03em]">Then move the card</h3>
+                <p className="text-sm leading-6 text-muted">
+                  Optional. The wait counts from when the card entered the stage above. If it has moved on by then, it stays where it is.
+                </p>
+                <label className="block">
+                  <span className={labelClass}>New stage</span>
+                  <select name="moveToStageId" className={fieldClass} defaultValue="">
+                    <option value="">Keep in same stage</option>
+                    {stageChoices.map((stage) => (
+                      <option key={stage.id} value={stage.id}>
+                        {stage.pipelineName} · {stage.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field name="moveDelayDays" label="Wait, in days" placeholder="0" type="number" min={0} max={90} step={1} />
+                <Field name="moveDelayHours" label="Wait, in hours" placeholder="0" type="number" min={0} max={23} step={1} />
+              </div>
               <button type="submit" className={buttonClass}>
                 Save the rule
               </button>
@@ -147,11 +187,14 @@ function whenRule(rule: {
   pipelineName: string | null;
   stageName: string | null;
   delayHours: number;
+  moveStageName: string | null;
+  moveDelayHours: number;
 }) {
   const wait = waitPhrase(rule.delayHours);
   if (rule.triggerKind === "webhook") return `When a webhook arrives, email them ${wait}.`;
   if (!rule.stageName) return `The stage is gone. Nothing will send.`;
-  return `When a card enters ${rule.pipelineName} · ${rule.stageName}, email the person ${wait}.`;
+  const move = rule.moveStageName ? ` Then move the card to ${rule.moveStageName} ${waitPhrase(rule.moveDelayHours)}.` : "";
+  return `When a card enters ${rule.pipelineName} · ${rule.stageName}, email the person ${wait}.${move}`;
 }
 
 function Field({
@@ -180,7 +223,7 @@ function Field({
         min={min}
         max={max}
         step={step}
-        required={name !== "delayDays" && name !== "delayHours"}
+        required={!/delay/i.test(name)}
         placeholder={placeholder}
         className={fieldClass}
       />

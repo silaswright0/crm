@@ -13,9 +13,9 @@ import { mcpTokens, users, workspaces } from "@/lib/db/schema";
 import { seedWorkspace } from "@/lib/db/seed";
 import { isEmail, text } from "@/lib/format";
 import { isMailProblem } from "@/lib/mail";
+import { providerForHost } from "@/lib/mail-providers";
 import * as book from "@/lib/book";
 import { isRecordId } from "@/lib/ids";
-import { after } from "next/server";
 import { allow, allowClient } from "@/lib/rate-limit";
 import { completeReset, passwordProblem, requestReset } from "@/lib/password-reset";
 import { passwordResetAvailable } from "@/lib/system-mail";
@@ -147,18 +147,17 @@ export async function requestPasswordReset(formData: FormData) {
   if (!(await allowClient("reset", 5, HOUR_MS))) redirect("/reset?error=slow");
   const email = text(formData.get("email")).toLowerCase();
   if (!isEmail(email)) redirect("/reset?error=email");
-  // Same answer, and roughly the same time, whether or not the email has an account: the lookup and
-  // the mail happen after the response has gone.
-  if (allow(`reset-email:${email}`, 3, HOUR_MS)) {
-    after(async () => {
-      try {
-        await requestReset(email);
-      } catch (error) {
-        console.error("password reset request failed", error instanceof Error ? error.message : "unknown");
-      }
-    });
+  if (!allow(`reset-email:${email}`, 3, HOUR_MS)) redirect("/reset?error=slow");
+  let outcome: Awaited<ReturnType<typeof requestReset>>;
+  try {
+    outcome = await requestReset(email);
+  } catch (error) {
+    console.error("password reset request failed", error instanceof Error ? error.message : "unknown");
+    outcome = "failed";
   }
-  redirect("/reset?sent=1");
+  if (outcome === "no-account") redirect("/reset?error=no-account");
+  if (outcome === "failed") redirect("/reset?error=send");
+  redirect(outcome === "logged" ? "/reset?sent=log" : "/reset?sent=1");
 }
 
 export async function completePasswordReset(formData: FormData) {
@@ -396,10 +395,18 @@ export async function toggleChecklist(formData: FormData) {
   refresh();
 }
 
+const UPGRADE = "/settings?billing=upgrade";
+
+/** The signed-in book, if it is on Pro. A Free book is sent to Settings, which says why. */
 async function proWorkspace() {
   const session = await requireWorkspace();
-  if (session.workspace.plan !== "pro") return null;
+  if (session.workspace.plan !== "pro") redirect(UPGRADE);
   return session;
+}
+
+/** book.ts re-checks the plan; if the book left Pro mid-request, say so instead of doing nothing. */
+function upgradeIfRefused(result: { ok: boolean; code?: string }) {
+  if (!result.ok && result.code === "pro") redirect(UPGRADE);
 }
 
 export async function mintMcpToken() {
@@ -443,9 +450,12 @@ export async function saveMailAccount(formData: FormData) {
     password: String(formData.get("password") ?? ""),
     fromAddress: text(formData.get("fromAddress")),
   });
+  upgradeIfRefused(result);
   if (!result.ok) {
-    if (result.code === "host-port" || result.code === "host-blocked" || result.code === "reach") {
-      redirect(`/mail?box=config&error=${result.code}`);
+    if (result.code && isMailProblem(result.code)) {
+      // The provider (a key like "gmail", never the address) lets the page say where its app passwords are.
+      const provider = providerForHost(text(formData.get("host")));
+      redirect(`/mail?box=config&error=${result.code}${provider ? `&provider=${provider.key}` : ""}`);
     }
     return;
   }
@@ -461,6 +471,7 @@ export async function sendMail(formData: FormData) {
     subject: text(formData.get("subject")),
     body: text(formData.get("body")),
   });
+  upgradeIfRefused(result);
   if (!result.ok) {
     if (result.code === "host") redirect("/mail");
     if (result.code && isMailProblem(result.code)) redirect(`/mail?box=write&error=${result.code}`);
@@ -480,12 +491,18 @@ export async function createStageAutomation(formData: FormData) {
     stageId: text(formData.get("stageId")),
     delayDays: text(formData.get("delayDays")),
     delayHours: text(formData.get("delayHours")),
+    moveToStageId: text(formData.get("moveToStageId")),
+    moveDelayDays: text(formData.get("moveDelayDays")),
+    moveDelayHours: text(formData.get("moveDelayHours")),
   });
+  upgradeIfRefused(result);
   if (!result.ok) {
     if (result.code === "delay") redirect("/automations?error=delay");
+    if (result.code === "move") redirect("/automations?error=move");
     return;
   }
   refresh();
+  redirect("/automations");
 }
 
 export async function createWebhookAutomation(formData: FormData) {
@@ -498,6 +515,7 @@ export async function createWebhookAutomation(formData: FormData) {
     delayDays: text(formData.get("delayDays")),
     delayHours: text(formData.get("delayHours")),
   });
+  upgradeIfRefused(result);
   if (!result.ok) {
     if (result.code === "full") redirect("/automations?error=hooks");
     if (result.code === "delay") redirect("/automations?error=delay");
@@ -512,6 +530,7 @@ export async function rotateWebhookToken(formData: FormData) {
   const session = await proWorkspace();
   if (!session) return;
   const result = await book.rotateWebhookToken(session.workspace.id, text(formData.get("id")));
+  upgradeIfRefused(result);
   if (!result.ok) return;
   await issueHookToken(result.data.id, result.data.webhookToken);
   refresh();

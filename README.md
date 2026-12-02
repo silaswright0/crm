@@ -23,7 +23,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 - Email and password sign-in, with password reset by email
 - Settings opens Stripe Checkout to start Pro and Stripe's billing portal to change or cancel it
 
-**Hidden for now:** Google sign-in for a Gmail mailbox. It needs Google's app verification for the Gmail scope, so on a public host it stays off until `GOOGLE_MAIL_ENABLED=1`. Gmail still works through the mail host form with an app password.
+**Connecting a mailbox:** each book saves its provider's SMTP settings on the Mail page. Accounts with two-step verification (Gmail, Google Workspace, iCloud, Fastmail, Yahoo, Zoho) use an app password from the provider. There is no "Sign in with Google": it needs Google's restricted-scope review and a yearly paid security assessment, so it is not offered.
 
 ## Running it
 
@@ -33,7 +33,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 ## How it is put together
 
-- `app/`: pages and route handlers. Signed-in pages live under `app/(app)/`. The API routes are `api/auth` (Auth.js), `api/hooks` (webhook automations), `api/mcp`, `api/stripe/webhook`, `api/billing/portal`, `api/google/mail`, `api/issued`, and `api/search`.
+- `app/`: pages and route handlers. Signed-in pages live under `app/(app)/`. The API routes are `api/auth` (Auth.js), `api/hooks` (webhook automations), `api/mcp`, `api/stripe/webhook`, `api/billing/portal`, `api/issued`, and `api/search`.
 - `lib/book.ts`: every change to a book, always scoped to one workspace. The web forms (`lib/actions.ts`) and the MCP tools (`lib/mcp/`) both go through it.
 - `lib/db/queries.ts`: reads. `lib/db/schema.ts`: tables.
 - `drizzle/*.sql`: hand-written migrations. The web container applies new ones on boot (`scripts/migrate.mjs`), one transaction per file.

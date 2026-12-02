@@ -30,6 +30,7 @@ const billingNotes: Record<string, string> = {
   open: "Pro is open. Thank you.",
   pending: "Payment is still being confirmed. Pro opens as soon as Stripe says it went through.",
   none: "This book has no billing account yet.",
+  upgrade: "That needs Pro. Mail, Automations, and MCP open on the Pro plan; the boards and the rest of the book stay free.",
 };
 
 export default async function SettingsPage({

@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import {
   activities,
@@ -239,6 +240,8 @@ export async function listAutomationStages(workspaceId: string) {
     .orderBy(asc(pipelines.kind), asc(stages.position));
 }
 
+const moveStages = alias(stages, "move_stages");
+
 export async function listAutomations(workspaceId: string) {
   return db
     .select({
@@ -251,10 +254,14 @@ export async function listAutomations(workspaceId: string) {
       subject: automations.subject,
       body: automations.body,
       webhookTokenHint: automations.webhookTokenHint,
+      moveToStageId: automations.moveToStageId,
+      moveStageName: moveStages.name,
+      moveDelayHours: automations.moveDelayHours,
     })
     .from(automations)
     .leftJoin(stages, eq(automations.stageId, stages.id))
     .leftJoin(pipelines, eq(stages.pipelineId, pipelines.id))
+    .leftJoin(moveStages, eq(automations.moveToStageId, moveStages.id))
     .where(eq(automations.workspaceId, workspaceId))
     .orderBy(asc(automations.createdAt));
 }

@@ -1,17 +1,18 @@
 import Link from "next/link";
-import { disconnectGoogleMail, saveMailAccount, sendMail } from "@/lib/actions";
+import { sendMail } from "@/lib/actions";
 import { getMailAccount, listMessages, listPeople } from "@/lib/db/queries";
-import { googleMailConfigured, googleMailEnabled, googleRedirectUri } from "@/lib/google-mail";
 import { isMailProblem, mailDeliveryFor, mailProblems, shownMailProblem, syncMailbox } from "@/lib/mail";
 import { formatWhen } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
-import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
+import { AppPasswordHint, MailSetup } from "@/components/mail-setup";
+import { providerByKey, providerForHost } from "@/lib/mail-providers";
+import { PageHeader, buttonClass, fieldClass, labelClass } from "@/components/ui";
 
 export default async function MailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string; letter?: string; error?: string; google?: string }>;
+  searchParams: Promise<{ box?: string; letter?: string; error?: string; provider?: string }>;
 }) {
   const { workspace } = await requireWorkspace();
   const params = await searchParams;
@@ -21,31 +22,18 @@ export default async function MailPage({
     mailDeliveryFor(workspace.id),
   ]);
   const from = delivery?.fromAddress ?? null;
-  // A book that connected Google before the flag went off still sees the block, so it can disconnect.
-  const showGoogle = googleMailEnabled() || Boolean(account?.googleEmail);
-  const hostProblem =
-    params.error === "host-port" || params.error === "host-blocked" || params.error === "reach" ? mailProblems[params.error] : null;
+  // Errors from saving the mailbox settings (the login is tested before they are kept).
+  const hostProblem = params.error && isMailProblem(params.error) ? { key: params.error, ...mailProblems[params.error] } : null;
+  const savedProvider = providerForHost(account?.host);
+  const triedProvider = providerByKey(params.provider) ?? savedProvider;
 
   if (!from) {
     return (
       <div>
-        <PageHeader title="Mail" lede={showGoogle ? "Sign in with Google, or save a mail host." : "Save a mail host to send and read mail."} />
-        {paid ? (
-          <>
-            {showGoogle ? <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid /> : null}
-            <div className="mb-8 border-l-4 border-lacquer pl-4">
-              <p className="font-mono text-[11px] text-lacquer">Host required</p>
-              <p className="mt-2 max-w-xl text-sm leading-6">
-                Inbox, Sent, and Write open after Google is connected, or after the host, port, and from address are saved.
-              </p>
-            </div>
-            <HostForm account={account} paid problem={hostProblem} />
-          </>
-        ) : (
-          <DeskGate locked>
-            <HostForm account={account} paid={false} />
-          </DeskGate>
-        )}
+        <PageHeader title="Mail" lede="Connect a mailbox to send and read mail from this book." />
+        <DeskGate locked={!paid}>
+          <MailSetup account={account} paid={paid} connectedFrom={null} hostProblem={hostProblem} provider={triedProvider} />
+        </DeskGate>
       </div>
     );
   }
@@ -73,10 +61,7 @@ export default async function MailPage({
           <Folder href="/mail?box=config" label="Config" active={box === "config"} />
         </div>
         {box === "config" ? (
-          <div className="space-y-8">
-            {showGoogle ? <GoogleConnect email={account?.googleEmail ?? null} notice={params.google} paid={paid} /> : null}
-            <HostForm account={account} paid={paid} problem={hostProblem} />
-          </div>
+          <MailSetup account={account} paid={paid} connectedFrom={from} hostProblem={hostProblem} provider={triedProvider} />
         ) : box === "write" ? (
           <form action={sendMail} className="max-w-xl space-y-3">
             {sendProblem ? <MailProblemNote problem={sendProblem} /> : null}
@@ -113,8 +98,11 @@ export default async function MailPage({
               {mailboxNote ? (
                 <li className="py-4">
                   <MailProblemNote problem={mailboxNote} />
-                  {!synced.ok && (synced.problem === "second-factor" || synced.problem === "google" || synced.problem === "google-scope") ? (
-                    <GoogleSignIn className="mt-3" />
+                  {!synced.ok ? <AppPasswordHint problem={synced.problem} provider={savedProvider} /> : null}
+                  {!synced.ok && (synced.problem === "password" || synced.problem === "second-factor") ? (
+                    <Link href="/mail?box=config" className="mt-2 inline-block text-sm text-lacquer underline underline-offset-2">
+                      Update the mailbox settings
+                    </Link>
                   ) : null}
                 </li>
               ) : null}
@@ -152,126 +140,6 @@ export default async function MailPage({
         )}
       </DeskGate>
     </div>
-  );
-}
-
-function GoogleConnect({ email, notice, paid }: { email: string | null; notice?: string; paid: boolean }) {
-  return (
-    <div className="max-w-xl space-y-3">
-      <GoogleNotice notice={notice} />
-      {email ? (
-        <p className="text-sm leading-6">Signed in as {email}. Inbox and sending use this Google account.</p>
-      ) : (
-        <p className="text-sm leading-6 text-muted">
-          Google’s page asks for the password and the second factor. This book keeps a token, not the code.
-        </p>
-      )}
-      {paid ? (
-        <div className="flex flex-wrap gap-2">
-          <GoogleSignIn />
-          {email ? (
-            <form action={disconnectGoogleMail}>
-              <button type="submit" className={ghostClass}>
-                Disconnect Google
-              </button>
-            </form>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function GoogleSignIn({ className = "" }: { className?: string }) {
-  if (!googleMailEnabled()) return null;
-  if (!googleMailConfigured()) {
-    return (
-      <p className={`max-w-xl text-sm leading-6 text-lacquer ${className}`}>
-        Google sign-in needs a client id and secret on this server. The redirect URI is {googleRedirectUri()}.
-      </p>
-    );
-  }
-  return (
-    <a href="/api/google/mail" className={`${buttonClass} inline-block ${className}`}>
-      Sign in with Google
-    </a>
-  );
-}
-
-function GoogleNotice({ notice }: { notice?: string }) {
-  if (notice === "connected") return <p className="text-sm leading-6">Google is connected. Inbox and sending use that account.</p>;
-  const text =
-    notice === "denied"
-      ? "Google sign-in was cancelled."
-      : notice === "token"
-        ? "Google did not grant a lasting sign-in. Try again."
-        : notice === "state"
-          ? "Google sign-in expired. Try again."
-          : notice === "config"
-            ? "Google sign-in needs a client id and secret on this server."
-            : notice === "scope"
-              ? "Google signed you in, but it did not allow mailbox access. In Google Auth Platform, open Data Access, add https://mail.google.com/, then use Sign in with Google again."
-              : null;
-  if (!text) return null;
-  return <p className="text-sm leading-6 text-lacquer">{text}</p>;
-}
-
-function HostForm({
-  account,
-  paid,
-  problem = null,
-}: {
-  account: {
-    host: string;
-    port: number;
-    username: string | null;
-    fromAddress: string;
-    hasPassword: boolean;
-  } | null;
-  paid: boolean;
-  problem?: { label: string; text: string } | null;
-}) {
-  return (
-    <form action={saveMailAccount} className="max-w-xl space-y-3">
-      {problem ? <MailProblemNote problem={problem} /> : null}
-      <fieldset disabled={!paid} className="space-y-3">
-        <label className="block">
-          <span className={labelClass}>Host</span>
-          <input name="host" required defaultValue={account?.host ?? ""} placeholder="smtp.example.com" className={fieldClass} />
-        </label>
-        <label className="block">
-          <span className={labelClass}>Port</span>
-          <input name="port" required inputMode="numeric" defaultValue={account?.port ?? 587} className={fieldClass} />
-        </label>
-        <label className="block">
-          <span className={labelClass}>Username</span>
-          <input name="username" defaultValue={account?.username ?? ""} className={fieldClass} />
-        </label>
-        <label className="block">
-          <span className={labelClass}>Password</span>
-          <input
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            placeholder={account?.hasPassword ? "Saved. Leave blank to keep it." : ""}
-            className={fieldClass}
-          />
-        </label>
-        <label className="block">
-          <span className={labelClass}>From</span>
-          <input
-            name="fromAddress"
-            required
-            defaultValue={account?.fromAddress ?? ""}
-            placeholder="MusterLog <mail@example.com>"
-            className={fieldClass}
-          />
-        </label>
-        <button type="submit" className={buttonClass}>
-          Save the host
-        </button>
-      </fieldset>
-    </form>
   );
 }
 

@@ -165,6 +165,8 @@ export const automations = pgTable("automations", {
   delayHours: integer("delay_hours").notNull().default(0),
   subject: text("subject").notNull(),
   body: text("body").notNull(),
+  moveToStageId: uuid("move_to_stage_id").references(() => stages.id, { onDelete: "set null" }),
+  moveDelayHours: integer("move_delay_hours").notNull().default(0),
   webhookTokenHash: text("webhook_token_hash").unique(),
   webhookTokenHint: text("webhook_token_hint"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -239,5 +241,30 @@ export const passwordResets = pgTable("password_resets", {
   tokenHash: text("token_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const scheduledMoves = pgTable("scheduled_moves", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  automationId: uuid("automation_id")
+    .notNull()
+    .references(() => automations.id, { onDelete: "cascade" }),
+  cardId: uuid("card_id")
+    .notNull()
+    .references(() => cards.id, { onDelete: "cascade" }),
+  fromStageId: uuid("from_stage_id")
+    .notNull()
+    .references(() => stages.id, { onDelete: "cascade" }),
+  toStageId: uuid("to_stage_id")
+    .notNull()
+    .references(() => stages.id, { onDelete: "cascade" }),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  movedAt: timestamp("moved_at", { withTimezone: true }),
+  abandonedAt: timestamp("abandoned_at", { withTimezone: true }),
+  lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

@@ -252,7 +252,7 @@ export const mcpTools: McpToolDef[] = [
   tool(
     "Automations",
     "create_stage_automation",
-    "One letter, queued when a card enters a stage. The wait is whole days and hours, up to 90 days. Due letters leave on the hour.",
+    "One letter, queued when a card enters a stage. The wait is whole days and hours, up to 90 days. Due letters leave on the hour. Optionally, the rule also moves the card to another stage on the same board after its own wait, counted from when the card entered; a card that has moved on by then stays put.",
     true,
     {
       name: textField("Rule name."),
@@ -261,6 +261,9 @@ export const mcpTools: McpToolDef[] = [
       body: textField("Letter."),
       delayDays: { type: "integer", description: "Whole days to wait, from 0 to 90. Hours are added on top. Together they cannot pass 90 days." },
       delayHours: { type: "integer", description: "Whole hours to wait, from 0 to 23. Any other number is refused." },
+      moveToStageId: idField("Optional. A different stage on the same board to move the card to. Leave out to keep the card in the same stage."),
+      moveDelayDays: { type: "integer", description: "Optional. Whole days before the move, from 0 to 90, counted from when the card entered the stage." },
+      moveDelayHours: { type: "integer", description: "Optional. Whole hours before the move, from 0 to 23, added to the days." },
     },
     ["name", "stageId", "subject", "body"],
   ),

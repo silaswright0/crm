@@ -57,7 +57,7 @@ Then add what you need from [.env.example](../.env.example), which describes eve
 
 Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
 
-**Google sign-in for Gmail (`GOOGLE_MAIL_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`).** Hidden until `GOOGLE_MAIL_ENABLED=1`. It asks for the restricted `https://mail.google.com/` scope, which Google only allows beyond 100 test users after app verification and a yearly security assessment. The redirect URI is `https://crm.example.com/api/google/mail/callback`. Until then, Gmail users save `smtp.gmail.com`, port 587, and an app password in the mail host form.
+**Books' mailboxes** need no server settings. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
 
 **Mail hosts that books save** must resolve to public addresses and use port 25, 465, 587, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
 
@@ -139,5 +139,4 @@ Keep `APP_URL=http://localhost:3000` in `.env`. Locally:
 - `SECRETS_KEY` may be left out; it falls back to `AUTH_SECRET`.
 - Password reset links are printed to the dev server's terminal when `SMTP_HOST` is not set.
 - `/preview` has a plan switch that flips a book between Free and Pro without a card. Settings has the same switch while no Stripe keys are set; with test keys set, it uses Stripe Checkout instead. To test the webhook locally, use the Stripe CLI: `stripe listen --forward-to localhost:3000/api/stripe/webhook`, and put the secret it prints in `STRIPE_WEBHOOK_SECRET`.
-- Google sign-in is shown so it can be built on. Without `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, the Mail page says what to set.
 - Mail hosts on private addresses (a local mail catcher, say) are allowed.

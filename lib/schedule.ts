@@ -1,9 +1,10 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { automations, people, scheduledSends, workspaces } from "@/lib/db/schema";
+import { automations, cards, people, scheduledMoves, scheduledSends, workspaces } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { deliverMail, mailProblems } from "@/lib/mail";
 import { allow } from "@/lib/rate-limit";
+import { isPro } from "@/lib/plan";
 import { tokenHash } from "@/lib/tokens";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -21,6 +22,8 @@ type DueSend = {
 
 export async function enqueueStageLetters(workspaceId: string, personId: string | null, stageId: string) {
   if (!personId) return;
+  // Moving cards is free. The stage letters a Pro book set up only queue while the book is on Pro.
+  if (!(await isPro(workspaceId))) return;
   const [person] = await db
     .select({ email: people.email })
     .from(people)
@@ -42,6 +45,34 @@ export async function enqueueStageLetters(workspaceId: string, personId: string 
       subject: rule.subject,
       body: rule.body,
       dueAt: dueAfterHours(rule.delayHours),
+    })),
+  );
+}
+
+/** Queue the card moves that stage rules ask for when a card arrives in a stage. Each move waits
+ * its own time from now and only happens if the card is still in this stage then. */
+export async function enqueueStageMoves(workspaceId: string, cardId: string, stageId: string) {
+  if (!(await isPro(workspaceId))) return;
+  const rules = await db
+    .select({ id: automations.id, moveToStageId: automations.moveToStageId, moveDelayHours: automations.moveDelayHours })
+    .from(automations)
+    .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId)));
+  const moving = rules.filter((rule) => rule.moveToStageId && rule.moveToStageId !== stageId);
+  if (moving.length === 0) return;
+
+  // A card that comes back to this stage starts its wait again rather than keeping an older move.
+  await db
+    .update(scheduledMoves)
+    .set({ abandonedAt: new Date(), lastError: "The card came back to this stage; the wait started again." })
+    .where(and(eq(scheduledMoves.cardId, cardId), isNull(scheduledMoves.movedAt), isNull(scheduledMoves.abandonedAt)));
+  await db.insert(scheduledMoves).values(
+    moving.map((rule) => ({
+      workspaceId,
+      automationId: rule.id,
+      cardId,
+      fromStageId: stageId,
+      toStageId: rule.moveToStageId as string,
+      dueAt: dueAfterHours(rule.moveDelayHours),
     })),
   );
 }
@@ -85,10 +116,75 @@ export function startSchedule() {
   const flag = globalThis as { musterSchedule?: boolean };
   if (flag.musterSchedule) return;
   flag.musterSchedule = true;
-  void dispatchDueLetters();
+  void dispatchDue();
   setInterval(() => {
-    void dispatchDueLetters();
+    void dispatchDue();
   }, HOUR_MS);
+}
+
+async function dispatchDue() {
+  try {
+    await dispatchDueLetters();
+  } catch (error) {
+    console.error("letter dispatch failed", error instanceof Error ? error.message : "unknown");
+  }
+  try {
+    await dispatchDueMoves();
+  } catch (error) {
+    console.error("move dispatch failed", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+type DueMove = { id: string; workspace_id: string; card_id: string; from_stage_id: string; to_stage_id: string };
+
+/** Carry out moves whose wait is over. A card that left the rule's stage in the meantime stays put. */
+export async function dispatchDueMoves() {
+  await db.execute(sql`
+    update scheduled_moves m
+    set abandoned_at = now(), claimed_at = null, last_error = ${LEFT_PRO}
+    from workspaces w
+    where w.id = m.workspace_id and w.plan <> 'pro'
+      and m.moved_at is null and m.abandoned_at is null and m.due_at <= now()
+  `);
+  // book.ts imports this module, so it is loaded here, when a move runs, rather than at the top.
+  const book = await import("@/lib/book");
+  for (let batch = 0; batch < 25; batch += 1) {
+    const claimed = rowsOf<DueMove>(
+      await db.execute(sql`
+        update scheduled_moves
+        set claimed_at = now()
+        where id in (
+          select m.id from scheduled_moves m
+          join workspaces w on w.id = m.workspace_id and w.plan = 'pro'
+          where m.moved_at is null
+            and m.abandoned_at is null
+            and m.due_at <= now()
+            and (m.claimed_at is null or m.claimed_at < now() - interval '2 hours')
+          order by m.due_at
+          limit 50
+          for update of m skip locked
+        )
+        returning id, workspace_id, card_id, from_stage_id, to_stage_id
+      `),
+    );
+    if (claimed.length === 0) return;
+    for (const move of claimed) {
+      const [card] = await db.select({ stageId: cards.stageId }).from(cards).where(eq(cards.id, move.card_id));
+      if (!card || card.stageId !== move.from_stage_id) {
+        await db
+          .update(scheduledMoves)
+          .set({ abandonedAt: new Date(), claimedAt: null, lastError: "The card had already left that stage." })
+          .where(eq(scheduledMoves.id, move.id));
+        continue;
+      }
+      const result = await book.moveCard(move.workspace_id, move.card_id, move.to_stage_id);
+      await db
+        .update(scheduledMoves)
+        .set(result.ok ? { movedAt: new Date(), claimedAt: null } : { abandonedAt: new Date(), claimedAt: null, lastError: result.error })
+        .where(eq(scheduledMoves.id, move.id));
+    }
+    if (claimed.length < 50) return;
+  }
 }
 
 export async function dispatchDueLetters() {
@@ -104,7 +200,7 @@ export async function dispatchDueLetters() {
       and s.due_at <= now()
   `);
   for (let batch = 0; batch < 25; batch += 1) {
-    const claimed = rowsOf(
+    const claimed = rowsOf<DueSend>(
       await db.execute(sql`
         update scheduled_sends
         set claimed_at = now()
@@ -170,10 +266,10 @@ function dueAfterHours(hours: number) {
   return new Date(Date.now() + hours * 60 * 60 * 1000);
 }
 
-function rowsOf(result: unknown): DueSend[] {
-  if (Array.isArray(result)) return result as DueSend[];
+function rowsOf<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
   if (result && typeof result === "object" && "rows" in result && Array.isArray(result.rows)) {
-    return result.rows as DueSend[];
+    return result.rows as T[];
   }
   return [];
 }

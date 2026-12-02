@@ -14,6 +14,9 @@
   --color-steady-wash: #e5f4ee;
   --color-quiet: #e7eef6;
   --color-quiet-ink: #3d5a80;
+  --color-caution: #fdf3c4;
+  --color-caution-line: #d4a015;
+  --color-caution-ink: #6b4a00;
   --font-sans: var(--font-public);
   --font-sign: var(--font-bricolage);
   --font-mono: var(--font-plex), ui-monospace, monospace;

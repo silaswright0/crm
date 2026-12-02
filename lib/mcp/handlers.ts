@@ -14,6 +14,7 @@ import {
 import { hookEndpoint } from "@/lib/desk";
 import { isRecordId } from "@/lib/ids";
 import { mailDeliveryFor, syncMailbox } from "@/lib/mail";
+import { isPro, PRO_REQUIRED } from "@/lib/plan";
 import type { PipelineKind } from "@/lib/types";
 
 export class ToolError extends Error {
@@ -327,6 +328,10 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       delayHours: rule.delayHours % 24,
       subject: rule.subject,
       body: rule.body,
+      moveToStageId: rule.moveToStageId,
+      moveToStageName: rule.moveStageName,
+      moveDelayDays: rule.moveToStageId ? Math.floor(rule.moveDelayHours / 24) : null,
+      moveDelayHours: rule.moveToStageId ? rule.moveDelayHours % 24 : null,
       hookUrl: rule.triggerKind === "webhook" ? hookEndpoint() : null,
       // The token itself is only returned by create_webhook_automation; it is stored as a hash.
       tokenEndsWith: rule.webhookTokenHint,
@@ -341,6 +346,9 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
         stageId: str(args, "stageId"),
         delayDays: args.delayDays,
         delayHours: args.delayHours,
+        moveToStageId: str(args, "moveToStageId"),
+        moveDelayDays: args.moveDelayDays,
+        moveDelayHours: args.moveDelayHours,
       }),
     );
   },
@@ -367,6 +375,8 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
 export async function callTool(workspaceId: string, name: string, args: Record<string, unknown>) {
   const run = handlers[name];
   if (!run) throw new ToolError("That tool is not on this server.");
+  // lib/mcp/http.ts already refuses tokens from Free books; this holds even if a new caller skips that.
+  if (!(await isPro(workspaceId))) throw new ToolError(PRO_REQUIRED);
   return run(workspaceId, args);
 }
 

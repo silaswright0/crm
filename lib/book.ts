@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { seal, sealStored } from "@/lib/secret-box";
+import { open, seal, sealStored } from "@/lib/secret-box";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
@@ -19,16 +19,17 @@ import {
 import { isEmail, organizationDomain, parseDollars, todayISO } from "@/lib/format";
 import { isRecordId } from "@/lib/ids";
 import { tokenHash as webhookTokenHash } from "@/lib/tokens";
-import { deliverMail, mailDeliveryFor, mailProblems, type MailProblem } from "@/lib/mail";
+import { deliverMail, mailDeliveryFor, mailProblems, verifyMailLogin, type MailProblem } from "@/lib/mail";
 import { checkMailHost } from "@/lib/mail-host";
-import { enqueueStageLetters } from "@/lib/schedule";
+import { isPro, PRO_REQUIRED } from "@/lib/plan";
+import { enqueueStageLetters, enqueueStageMoves } from "@/lib/schedule";
 import { ONBOARDING_STEPS } from "@/lib/pipelines";
 import type { PipelineKind } from "@/lib/types";
 
 export type BookErr = {
   ok: false;
   error: string;
-  code?: "missing" | "last" | "full" | "invalid" | "delay" | "host" | MailProblem;
+  code?: "missing" | "last" | "full" | "invalid" | "delay" | "move" | "host" | "pro" | MailProblem;
   kind?: PipelineKind;
 };
 
@@ -344,6 +345,7 @@ export async function moveCard(workspaceId: string, cardId: string, stageId: str
     body: `Moved from ${previous?.name ?? "the last stage"} to ${nextStage.name}.`,
   });
   await enqueueStageLetters(workspaceId, card.personId, nextStage.id);
+  await enqueueStageMoves(workspaceId, card.id, nextStage.id);
   return ok({ id: card.id, stageId: nextStage.id, stageName: nextStage.name });
 }
 
@@ -710,6 +712,7 @@ export async function saveMailHost(
   workspaceId: string,
   input: { host: string; port: number; username: string; password: string; fromAddress: string },
 ) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const host = input.host.trim();
   const fromAddress = mailFrom(input.fromAddress.trim());
   const username = input.username.trim();
@@ -724,6 +727,18 @@ export async function saveMailHost(
     .select({ password: mailAccounts.password })
     .from(mailAccounts)
     .where(eq(mailAccounts.workspaceId, workspaceId));
+
+  // Sign in once before saving. A blank password field keeps the saved one, so test with that.
+  let password = input.password;
+  if (!password && existing?.password) {
+    try {
+      password = open(existing.password);
+    } catch {
+      password = "";
+    }
+  }
+  const login = await verifyMailLogin({ host, port, username: username || null, password });
+  if (!login.ok) return err(mailProblems[login.problem].text, login.problem);
 
   await db
     .insert(mailAccounts)
@@ -751,6 +766,7 @@ export async function saveMailHost(
 }
 
 export async function saveGoogleMail(workspaceId: string, input: { email: string; refreshToken: string }) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const email = input.email.trim().toLowerCase();
   if (!isEmail(email) || !input.refreshToken) return err("Google did not return a mailbox.", "invalid");
 
@@ -797,6 +813,7 @@ export async function clearGoogleMail(workspaceId: string) {
 }
 
 export async function sendLetter(workspaceId: string, input: { to: string; subject: string; body: string }) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const to = input.to.trim().toLowerCase();
   const subject = input.subject.trim();
   const body = input.body.trim();
@@ -835,8 +852,20 @@ export async function sendLetter(workspaceId: string, input: { to: string; subje
 
 export async function createStageAutomation(
   workspaceId: string,
-  input: { name: string; subject: string; body: string; stageId: string; delayDays: unknown; delayHours: unknown },
+  input: {
+    name: string;
+    subject: string;
+    body: string;
+    stageId: string;
+    delayDays: unknown;
+    delayHours: unknown;
+    /** Optional. Blank keeps the card in the rule's stage. */
+    moveToStageId?: string;
+    moveDelayDays?: unknown;
+    moveDelayHours?: unknown;
+  },
 ) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const name = input.name.trim();
   const subject = input.subject.trim();
   const body = input.body.trim();
@@ -846,10 +875,31 @@ export async function createStageAutomation(
   if (!name || !subject || !body || !stageId) return err("A name, a stage, a subject, and a letter are required.", "invalid");
 
   const [stage] = await db
-    .select({ id: stages.id })
+    .select({ id: stages.id, pipelineId: stages.pipelineId })
     .from(stages)
     .where(and(eq(stages.id, stageId), eq(stages.workspaceId, workspaceId)));
   if (!stage) return err("That stage is not on this book.", "missing");
+
+  // The optional move: another stage on the same board, after its own wait from when the card arrived.
+  const moveTarget = (input.moveToStageId ?? "").trim();
+  let moveToStageId: string | null = null;
+  let moveDelayHours = 0;
+  if (moveTarget) {
+    const targetId = recordId(moveTarget);
+    if (!targetId) return err("Choose a stage to move the card to, or keep it in the same stage.", "move");
+    const [target] = await db
+      .select({ id: stages.id, pipelineId: stages.pipelineId })
+      .from(stages)
+      .where(and(eq(stages.id, targetId), eq(stages.workspaceId, workspaceId)));
+    if (!target) return err("That stage is not on this book.", "missing");
+    if (target.pipelineId !== stage.pipelineId || target.id === stage.id) {
+      return err("Move the card to a different stage on the same board.", "move");
+    }
+    const moveWait = waitSpan(input.moveDelayDays, input.moveDelayHours);
+    if (moveWait === null) return err(WAIT_ERROR, "delay");
+    moveToStageId = target.id;
+    moveDelayHours = moveWait;
+  }
 
   const [rule] = await db
     .insert(automations)
@@ -861,6 +911,8 @@ export async function createStageAutomation(
       delayHours: wait,
       subject,
       body,
+      moveToStageId,
+      moveDelayHours,
     })
     .returning({ id: automations.id });
   if (!rule) return err("Could not save the rule.");
@@ -871,6 +923,7 @@ export async function createWebhookAutomation(
   workspaceId: string,
   input: { name: string; subject: string; body: string; delayDays: unknown; delayHours: unknown },
 ) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const name = input.name.trim();
   const subject = input.subject.trim();
   const body = input.body.trim();
@@ -904,6 +957,7 @@ export async function createWebhookAutomation(
 
 /** Replace a webhook rule's token. The old one stops working at once; the new one is returned only here. */
 export async function rotateWebhookToken(workspaceId: string, id: string) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   if (!recordId(id)) return err("A rule is required.", "invalid");
   const webhookToken = newWebhookToken();
   const [rule] = await db

@@ -7,6 +7,7 @@ import { mailAccounts, messages, people } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { googleMailboxToken } from "@/lib/google-mail";
 import { IMAP_PORT, mailPortAllowed, pinMailHost } from "@/lib/mail-host";
+import { isPro } from "@/lib/plan";
 import { isSealed, open, seal } from "@/lib/secret-box";
 
 export type MailDelivery = {
@@ -88,20 +89,24 @@ function readSecret(stored: string | null | undefined) {
 
 export const mailProblems = {
   "second-factor": {
-    label: "2-step verification",
-    text: "Gmail received the sign-in password and will not use it for mail. This form cannot ask for the code. Create an app password in your Google account and save it here instead.",
+    label: "App password needed",
+    text: "This account uses two-step verification, so it will not accept its normal password from another app. Create an app password in your mail provider's security settings and enter it here instead.",
+  },
+  "basic-auth-off": {
+    label: "Passwords not accepted",
+    text: "This provider no longer lets other apps sign in with a password or app password (Outlook.com and Microsoft 365 work this way). It cannot be connected here yet.",
   },
   google: {
     label: "Google sign-in expired",
-    text: "Sign in with Google again from Config.",
+    text: "Google stopped accepting this book's sign-in. In Config, disconnect Google and connect the mailbox with an app password.",
   },
   "google-scope": {
     label: "Mailbox access missing",
-    text: "Google signed you in, but it did not allow this book to open the mailbox. In Google Auth Platform, open Data Access, add https://mail.google.com/, then use Sign in with Google again.",
+    text: "Google did not allow this book to open the mailbox. In Config, disconnect Google and connect the mailbox with an app password.",
   },
   password: {
     label: "Password rejected",
-    text: "The username or password was not accepted.",
+    text: "The username or password was not accepted. If the account uses two-step verification, use an app password from your mail provider, not your normal password. The username is usually your full email address.",
   },
   "imap-off": {
     label: "IMAP is off",
@@ -127,6 +132,10 @@ export const mailProblems = {
     label: "Port not allowed",
     text: "Use a mail port: 465, 587, 2525, or 25.",
   },
+  plan: {
+    label: "Pro plan",
+    text: "Mail sends and reads on the Pro plan. Upgrade in Settings.",
+  },
   "host-blocked": {
     label: "Host not allowed",
     text: "That host points at a private or local network address. Use your mail provider's public SMTP host.",
@@ -147,6 +156,7 @@ export function classifyMailError(error: unknown): MailProblem | "read" {
   const blob = `${response}\n${message}\n${code}`;
   if (/invalid_grant|token has been expired or revoked/i.test(blob)) return "google";
   if (/application-specific password|invalidsecondfactor|5\.7\.9/i.test(blob)) return "second-factor";
+  if (/basic auth(entication)? is disabled|smtpclientauthentication is disabled|5\.7\.139/i.test(blob)) return "basic-auth-off";
   if (/imap (access )?is disabled|enable imap|imap is not enabled/i.test(blob)) return "imap-off";
   if (/web login required|log in via your web browser|log in with your web browser/i.test(blob)) return "browser";
   const authenticationFailed =
@@ -164,6 +174,8 @@ export async function deliverMail(
   workspaceId: string,
   input: { to: string; subject: string; text: string },
 ): Promise<{ ok: true } | { ok: false; problem: MailProblem }> {
+  // Last check before anything leaves: every path that sends (forms, MCP, the scheduler) ends here.
+  if (!(await isPro(workspaceId))) return { ok: false, problem: "plan" };
   const account = await mailDeliveryFor(workspaceId);
   if (!account) return { ok: false, problem: "login" };
 
@@ -219,6 +231,7 @@ export function syncMailbox(workspaceId: string): Promise<SyncResult> {
 
 async function syncMailboxNow(workspaceId: string): Promise<SyncResult> {
   try {
+    if (!(await isPro(workspaceId))) return { ok: false, problem: "plan" };
     const account = await mailDeliveryFor(workspaceId);
     if (!account) return { ok: true };
     if (!account.refreshToken && (!account.username || !account.password)) {
@@ -305,8 +318,41 @@ async function mailTransport(account: MailDelivery) {
       // Without this, a server (or anyone in the path) that leaves out STARTTLS gets the password in the clear.
       requireTLS: !secure && !(account.source === "server" && process.env.SMTP_REQUIRE_TLS === "0"),
       auth: account.username ? { user: account.username, pass: account.password } : undefined,
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
+      socketTimeout: 30_000,
     }),
   };
+}
+
+/** Sign in to a mail host the way sending will, without sending anything, so a bad password, a
+ * two-step account without an app password, or an unreachable host is caught when the settings
+ * are saved instead of when the first letter fails. */
+export async function verifyMailLogin(input: {
+  host: string;
+  port: number;
+  username: string | null;
+  password: string;
+}): Promise<{ ok: true } | { ok: false; problem: MailProblem }> {
+  const ready = await mailTransport({
+    host: input.host,
+    port: input.port,
+    username: input.username,
+    password: input.password,
+    fromAddress: "",
+    refreshToken: null,
+    source: "book",
+  });
+  if (!ready.ok) return ready;
+  try {
+    await ready.transport.verify();
+    return { ok: true };
+  } catch (error) {
+    const problem = classifyMailError(error);
+    return { ok: false, problem: problem === "read" ? "send" : problem };
+  } finally {
+    ready.transport.close();
+  }
 }
 
 async function connectImap(account: MailDelivery) {

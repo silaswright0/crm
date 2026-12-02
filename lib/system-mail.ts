@@ -13,13 +13,15 @@ export function passwordResetAvailable() {
   return systemMailConfigured() || process.env.NODE_ENV !== "production";
 }
 
-export async function sendSystemMail(to: string, subject: string, text: string) {
+/** "sent": the mail server took it. "logged": local run without SMTP, printed to the server log.
+ * "failed": not configured in production, or the mail server refused it. */
+export async function sendSystemMail(to: string, subject: string, text: string): Promise<"sent" | "logged" | "failed"> {
   if (!systemMailConfigured()) {
     if (process.env.NODE_ENV !== "production") {
       console.log(`[system mail, not sent: no SMTP_HOST] to=${to} subject=${subject}\n${text}`);
-      return true;
+      return "logged";
     }
-    return false;
+    return "failed";
   }
   const port = Number(process.env.SMTP_PORT || 587);
   const secure = port === 465;
@@ -32,9 +34,9 @@ export async function sendSystemMail(to: string, subject: string, text: string) 
   });
   try {
     await transport.sendMail({ from: process.env.MAIL_FROM, to, subject, text });
-    return true;
+    return "sent";
   } catch (error) {
     console.error("system mail failed", error instanceof Error ? error.message : "unknown");
-    return false;
+    return "failed";
   }
 }
