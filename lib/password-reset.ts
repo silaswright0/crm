@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { passwordResets, users } from "@/lib/db/schema";
 import { sendSystemMail } from "@/lib/system-mail";
@@ -74,7 +74,11 @@ export async function completeReset(token: string, password: string) {
       .where(and(eq(passwordResets.tokenHash, tokenHash(token)), isNull(passwordResets.usedAt), gt(passwordResets.expiresAt, new Date())))
       .returning({ userId: passwordResets.userId });
     if (!spent) return { ok: false as const, code: "link" as const };
-    await tx.update(users).set({ passwordHash, passwordChangedAt: new Date() }).where(eq(users.id, spent.userId));
+    // Opening the emailed link proves the inbox, so a reset also verifies the address.
+    await tx
+      .update(users)
+      .set({ passwordHash, passwordChangedAt: new Date(), emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())` })
+      .where(eq(users.id, spent.userId));
     await tx.delete(passwordResets).where(eq(passwordResets.userId, spent.userId));
     return { ok: true as const };
   });

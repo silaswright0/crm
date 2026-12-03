@@ -20,7 +20,9 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 **Accounts**
 
-- Email and password sign-in, with password reset by email
+- Email and password sign-in, with email verification at sign-up and password reset by email
+- Settings: change password, download all workspace data as JSON, delete the account
+- Privacy policy and terms at `/privacy` and `/terms`, filled in from `LEGAL_NAME`, `CONTACT_EMAIL`, and `LEGAL_JURISDICTION`
 - Settings opens Stripe Checkout to start Pro and Stripe's billing portal to change or cancel it
 
 **Connecting a mailbox:** each book saves its provider's SMTP settings on the Mail page. Accounts with two-step verification (Gmail, Google Workspace, iCloud, Fastmail, Yahoo, Zoho) use an app password from the provider. There is no "Sign in with Google": it needs Google's restricted-scope review and a yearly paid security assessment, so it is not offered.
@@ -39,6 +41,8 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 - `drizzle/*.sql`: hand-written migrations. The web container applies new ones on boot (`scripts/migrate.mjs`), one transaction per file.
 - `lib/schedule.ts`: queued automation letters, sent hourly from inside the web process.
 - `lib/billing.ts`: Stripe. `workspaces.plan` is the switch the app reads. In production only the Stripe webhook and the checkout return change it; local runs also have a plan switch.
+
+- `tests/`: `npm test` runs the unit tests; with `TEST_DATABASE_URL` set to a migrated, throwaway database it also runs the workspace-isolation and plan tests. `.github/workflows/ci.yml` runs typecheck, lint, migrations, all tests, the dependency audit, and the Docker build on every push.
 
 It is built for **one web process**. Rate limits, the mailbox sync cache, and the hourly scheduler live in that process's memory, so do not run more than one `web` container without moving those into Postgres first.
 

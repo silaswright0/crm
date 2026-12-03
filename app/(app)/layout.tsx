@@ -1,4 +1,6 @@
 import { Shell } from "@/components/shell";
+import { VerifyBanner } from "@/components/verify-banner";
+import { isVerified } from "@/lib/email-verification";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 
@@ -9,6 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <Shell workspaceName={workspace.name} plan={workspace.plan} userName={user.name} showPreview={planSwitchAllowed()}>
+      {isVerified(user) ? null : <VerifyBanner email={user.email} />}
       {children}
     </Shell>
   );

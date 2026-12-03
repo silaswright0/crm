@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
-import { renameWorkspace, setPlan } from "@/lib/actions";
+import { changePassword, deleteAccount, renameWorkspace, setPlan } from "@/lib/actions";
 import { billingConfigured, publishableKey, syncCheckout } from "@/lib/billing";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { UpgradeToPro } from "@/components/billing";
-import { PageHeader, buttonClass, fieldClass, labelClass } from "@/components/ui";
+import { PendingButton } from "@/components/pending-button";
+import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
 const tiers = [
   {
@@ -33,10 +34,25 @@ const billingNotes: Record<string, string> = {
   upgrade: "That needs Pro. Mail, Automations, and MCP open on the Pro plan; the boards and the rest of the book stay free.",
 };
 
+const passwordNotes: Record<string, { ok: boolean; text: string }> = {
+  changed: { ok: true, text: "Password changed. Other sessions on this account are signed out." },
+  current: { ok: false, text: "The current password is not right." },
+  match: { ok: false, text: "The two new passwords do not match." },
+  length: { ok: false, text: "Use 10 to 72 characters." },
+  slow: { ok: false, text: "Too many tries. Wait a few minutes." },
+};
+
+const deleteNotes: Record<string, string> = {
+  name: "Type the workspace name exactly as it is shown.",
+  password: "The password is not right.",
+  billing: "The Pro subscription could not be cancelled, so nothing was deleted. Try again, or cancel it under Manage billing first.",
+  slow: "Too many tries. Wait a few minutes.",
+};
+
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ billing?: string }>;
+  searchParams: Promise<{ billing?: string; password?: string; delete?: string }>;
 }) {
   const { workspace, user } = await requireWorkspace();
   const params = await searchParams;
@@ -54,12 +70,14 @@ export default async function SettingsPage({
     redirect(`/settings?billing=${opened ? "open" : "pending"}`);
   }
   const note = params.billing ? billingNotes[params.billing] : undefined;
+  const passwordNote = params.password ? passwordNotes[params.password] : undefined;
+  const deleteNote = params.delete ? deleteNotes[params.delete] : undefined;
   // Without Stripe keys, a local run keeps the old free switch so Pro pages can still be built.
   const local = !billing && planSwitchAllowed();
 
   return (
     <div>
-      <PageHeader title="Settings" lede="The name on the sign, the person who keeps this book, and the tier it sits on." />
+      <PageHeader title="Settings" lede="The name on the sign, the tier it sits on, and your account." />
       <div className="grid max-w-3xl gap-10">
         <form action={renameWorkspace} className="max-w-xl space-y-3">
           <label className="block">
@@ -169,10 +187,71 @@ export default async function SettingsPage({
           </div>
         </section>
         <section>
-          <h2 className="font-sign text-2xl tracking-[-0.03em]">Keeper</h2>
+          <h2 className="font-sign text-2xl tracking-[-0.03em]">Account</h2>
           <p className="mt-3 text-sm">
             {user.name} <span className="text-muted">· {user.email}</span>
           </p>
+
+          <form action={changePassword} className="mt-6 max-w-xl space-y-3">
+            <h3 className="text-sm font-medium">Change password</h3>
+            {passwordNote ? (
+              <p className={`text-sm ${passwordNote.ok ? "text-steady" : "text-lacquer"}`}>{passwordNote.text}</p>
+            ) : null}
+            <label className="block">
+              <span className={labelClass}>Current password</span>
+              <input name="current" type="password" required autoComplete="current-password" className={fieldClass} />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={labelClass}>New password</span>
+                <input name="password" type="password" required minLength={10} autoComplete="new-password" className={fieldClass} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>New password again</span>
+                <input name="confirm" type="password" required minLength={10} autoComplete="new-password" className={fieldClass} />
+              </label>
+            </div>
+            <PendingButton className={buttonClass} pending="Saving…">
+              Change password
+            </PendingButton>
+          </form>
+
+          <div className="mt-8 max-w-xl">
+            <h3 className="text-sm font-medium">Your data</h3>
+            <p className="mt-1 text-sm leading-6 text-muted">
+              Everything in this book as one JSON file: people, organizations, cards, notes, mail, and automations. Passwords and
+              tokens are left out.
+            </p>
+            <a href="/api/export" className={`${ghostClass} mt-3 inline-block`}>
+              Download my data
+            </a>
+          </div>
+        </section>
+
+        <section className="border-t border-line pt-8">
+          <h2 className="font-sign text-2xl tracking-[-0.03em]">Delete account</h2>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
+            Deletes this book and everything in it: people, organizations, cards, notes, mail, automations, and your login. A Pro
+            subscription is cancelled at once, with no refund for the rest of the period. This cannot be undone, so download your data
+            first if you want a copy.
+          </p>
+          {deleteNote ? <p className="mt-3 text-sm text-lacquer">{deleteNote}</p> : null}
+          <form action={deleteAccount} className="mt-4 max-w-xl space-y-3">
+            <label className="block">
+              <span className={labelClass}>Type the workspace name ({workspace.name})</span>
+              <input name="confirm" required autoComplete="off" className={fieldClass} />
+            </label>
+            <label className="block">
+              <span className={labelClass}>Password</span>
+              <input name="password" type="password" required autoComplete="current-password" className={fieldClass} />
+            </label>
+            <PendingButton
+              className="bg-lacquer-deep px-3 py-2 text-sm font-medium text-paper hover:bg-ink disabled:opacity-40"
+              pending="Deleting…"
+            >
+              Delete this account
+            </PendingButton>
+          </form>
         </section>
       </div>
     </div>

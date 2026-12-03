@@ -5,3 +5,5 @@ node_modules
 .env.local
 *.md
 !deploy/README.md
+tests
+.github

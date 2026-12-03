@@ -6,7 +6,7 @@ x-logging: &json-logs
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16.16
     labels:
       musterlog.role: postgres
     environment:
@@ -39,6 +39,9 @@ services:
       AUTH_URL: ${AUTH_URL:-}
       SECRETS_KEY: ${SECRETS_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      LEGAL_NAME: ${LEGAL_NAME:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      LEGAL_JURISDICTION: ${LEGAL_JURISDICTION:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -58,12 +61,18 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     stop_grace_period: 20s
     logging: *json-logs
     restart: unless-stopped
 
   disk-guard:
-    image: docker:27-cli
+    image: docker:27.5.1-cli
     profiles: ["guard"]
     restart: unless-stopped
     depends_on:

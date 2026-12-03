@@ -19,7 +19,9 @@ import { isRecordId } from "@/lib/ids";
 import { allow, allowClient } from "@/lib/rate-limit";
 import { completeReset, passwordProblem, requestReset } from "@/lib/password-reset";
 import { passwordResetAvailable } from "@/lib/system-mail";
-import { billingConfigured, createCheckout, type BillingInterval } from "@/lib/billing";
+import { emailVerificationRequired, isVerified, sendVerification } from "@/lib/email-verification";
+import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingInterval } from "@/lib/billing";
+import { deleteWorkspace } from "@/lib/account";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { tokenHash as hashToken } from "@/lib/tokens";
@@ -61,9 +63,9 @@ function boardKind(value: string): PipelineKind | null {
   return value === "sales" || value === "onboarding" ? value : null;
 }
 
-async function enter(email: string, password: string, failure: string) {
+async function enter(email: string, password: string, failure: string, redirectTo = "/counter") {
   try {
-    await signIn("credentials", { email, password, redirectTo: "/counter" });
+    await signIn("credentials", { email, password, redirectTo });
   } catch (error) {
     if (!(error instanceof AuthError)) throw error;
     redirect(failure);
@@ -107,27 +109,42 @@ export async function signup(formData: FormData) {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) redirect("/?mode=signup&error=unavailable");
 
+  const verify = emailVerificationRequired();
+  let created: { id: string } | undefined;
   try {
-    await db.transaction(async (tx) => {
+    created = await db.transaction(async (tx) => {
       const [workspace] = await tx
         .insert(workspaces)
         .values({ name: workspaceName })
         .returning({ id: workspaces.id });
       if (!workspace) throw new Error("Could not open a workspace.");
 
-      await tx.insert(users).values({
-        name,
-        email,
-        passwordHash: await bcrypt.hash(password, 10),
-        workspaceId: workspace.id,
-      });
+      const [user] = await tx
+        .insert(users)
+        .values({
+          name,
+          email,
+          passwordHash: await bcrypt.hash(password, 10),
+          workspaceId: workspace.id,
+          emailVerifiedAt: verify ? null : new Date(),
+        })
+        .returning({ id: users.id });
       await seedWorkspace(tx, workspace.id);
+      return user;
     });
   } catch (error) {
     if (isUniqueViolation(error)) redirect("/?mode=signup&error=unavailable");
     throw error;
   }
 
+  if (verify && created) {
+    try {
+      await sendVerification({ id: created.id, name, email });
+    } catch (error) {
+      // The account is open either way; the banner offers to send the link again.
+      console.error("verification email failed", error instanceof Error ? error.message : "unknown");
+    }
+  }
   await enter(email, password, "/?error=opened");
 }
 
@@ -171,6 +188,43 @@ export async function completePasswordReset(formData: FormData) {
   const result = await completeReset(token, password);
   if (!result.ok) redirect(result.code === "link" ? "/reset?error=link" : `/reset/${token}?error=${result.code}`);
   redirect("/?notice=reset");
+}
+
+export async function resendVerification() {
+  const { user } = await requireWorkspace();
+  if (isVerified(user)) redirect("/counter");
+  if (!allow(`verify-resend:${user.id}`, 3, HOUR_MS)) redirect("/counter?verify=slow");
+  const outcome = await sendVerification(user);
+  redirect(outcome === "failed" ? "/counter?verify=failed" : outcome === "logged" ? "/counter?verify=logged" : "/counter?verify=sent");
+}
+
+export async function changePassword(formData: FormData) {
+  const { user } = await requireWorkspace();
+  if (!allow(`change-password:${user.id}`, 10, HOUR_MS)) redirect("/settings?password=slow");
+  const current = String(formData.get("current") ?? "");
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  if (!(await bcrypt.compare(current, user.passwordHash))) redirect("/settings?password=current");
+  if (password !== confirm) redirect("/settings?password=match");
+  if (passwordProblem(password)) redirect("/settings?password=length");
+  await db
+    .update(users)
+    .set({ passwordHash: await bcrypt.hash(password, 10), passwordChangedAt: new Date() })
+    .where(eq(users.id, user.id));
+  // The change signs out every session, this one included, so sign this one straight back in.
+  await enter(user.email, password, "/?notice=reset", "/settings?password=changed");
+}
+
+/** Delete the signed-in book and everything in it, after the password and the book's name. */
+export async function deleteAccount(formData: FormData) {
+  const { workspace, user } = await requireWorkspace();
+  if (!allow(`delete-account:${user.id}`, 10, HOUR_MS)) redirect("/settings?delete=slow");
+  if (text(formData.get("confirm")) !== workspace.name) redirect("/settings?delete=name");
+  if (!(await bcrypt.compare(String(formData.get("password") ?? ""), user.passwordHash))) redirect("/settings?delete=password");
+  // Stop billing first: a book must not be deleted while Stripe keeps charging for it.
+  if (!(await cancelSubscriptionNow(workspace))) redirect("/settings?delete=billing");
+  await deleteWorkspace(workspace.id);
+  await signOut({ redirectTo: "/?notice=deleted" });
 }
 
 export async function logout() {
@@ -557,6 +611,7 @@ export async function renameWorkspace(formData: FormData) {
 export async function startCheckout(interval: BillingInterval): Promise<{ clientSecret: string } | { error: string }> {
   const { workspace, user } = await requireWorkspace();
   if (!billingConfigured()) return { error: "Billing is not set up on this server yet." };
+  if (!isVerified(user)) return { error: "Confirm your email first: use the link we sent, or send a new one from the banner at the top." };
   if (interval !== "month" && interval !== "year") return { error: "Choose monthly or yearly." };
   if (workspace.plan === "pro") return { error: "This book is already on Pro." };
   if (!allow(`checkout:${workspace.id}`, 10, HOUR_MS)) return { error: "Wait a few minutes, then try again." };

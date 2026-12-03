@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PublicFooter } from "@/components/public-footer";
 import { PublicNav } from "@/components/public-nav";
 
 /** The sign and the card that the login, sign-up, and password reset forms sit in. */
@@ -21,6 +22,7 @@ export function AuthFrame({ children, lede }: { children: ReactNode; lede?: stri
         ) : null}
         <div className="w-full max-w-sm border-2 border-sign bg-paper p-5 shadow-[7px_7px_0_#102033]">{children}</div>
       </section>
+      <PublicFooter />
     </main>
   );
 }

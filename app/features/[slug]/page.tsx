@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PublicFooter } from "@/components/public-footer";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
@@ -94,6 +95,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
           Log in
         </Link>
       </section>
+      <PublicFooter />
     </main>
   );
 }

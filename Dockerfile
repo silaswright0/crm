@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN npm run build
 
 # Runtime: only the standalone server Next traced, its static files, and the migrator.
 # No source, no dev dependencies, and no root.
-FROM node:22-bookworm-slim
+FROM node:22.23.5-bookworm-slim
 
 WORKDIR /app
 

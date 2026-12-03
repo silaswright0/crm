@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_USER: busyns
+          POSTGRES_PASSWORD: busyns
+          POSTGRES_DB: busyns
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U busyns -d busyns"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://busyns:busyns@localhost:5432/busyns
+      TEST_DATABASE_URL: postgres://busyns:busyns@localhost:5432/busyns
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.5
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npx eslint app components lib auth.ts scripts instrumentation.ts
+
+      - name: Migrations apply to an empty database
+        run: npm run db:migrate
+
+      - name: Tests (unit and database)
+        run: npm test
+
+      - name: Dependency audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Production image builds
+        run: docker build -t musterlog:ci .

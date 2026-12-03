@@ -67,6 +67,22 @@ export async function createCheckout(workspace: BillingWorkspace, email: string,
   return session.client_secret;
 }
 
+/** Cancel a book's subscription at once, when the account is deleted. True when there is nothing
+ * left to bill (no subscription, billing off, or Stripe confirmed the cancel). */
+export async function cancelSubscriptionNow(workspace: BillingWorkspace) {
+  if (!workspace.stripeSubscriptionId || !billingConfigured()) return true;
+  try {
+    await stripe().subscriptions.cancel(workspace.stripeSubscriptionId);
+    return true;
+  } catch (error) {
+    // Already cancelled or gone in Stripe counts as done.
+    const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+    if (code === "resource_missing") return true;
+    console.error("subscription cancel failed", error instanceof Error ? error.message : "unknown");
+    return false;
+  }
+}
+
 /** Stripe's hosted page to change the card, switch interval, or cancel. */
 export async function createPortal(workspace: BillingWorkspace) {
   if (!workspace.stripeCustomerId) return null;

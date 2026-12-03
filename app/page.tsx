@@ -8,6 +8,7 @@ import { buttonClass, fieldClass, labelClass } from "@/components/ui";
 
 const notices: Record<string, string> = {
   reset: "Your password is saved. Log in with the new one.",
+  deleted: "Your account and everything in it are deleted.",
 };
 
 const errors: Record<string, string> = {
@@ -56,6 +57,17 @@ export default async function Home({
               <button type="submit" className={buttonClass}>
                 Open the book
               </button>
+              <p className="text-xs leading-5 text-muted">
+                By opening a workspace you agree to the{" "}
+                <Link href="/terms" className="underline underline-offset-2 hover:text-ink">
+                  Terms
+                </Link>{" "}
+                and{" "}
+                <Link href="/privacy" className="underline underline-offset-2 hover:text-ink">
+                  Privacy policy
+                </Link>
+                .
+              </p>
             </form>
           ) : (
             <form action={login} className="mt-6 space-y-4">

@@ -46,7 +46,9 @@ These four are required. The app refuses to start in production without an https
 
 Then add what you need from [.env.example](../.env.example), which describes every variable:
 
-**Server mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).** Sends password reset links. Without `SMTP_HOST` and `MAIL_FROM`, the "Forgot password?" link is hidden. Use a sending domain with SPF and DKIM set up, or the links land in spam. This account is not lent to books for their own letters unless you set `SMTP_SHARED=1`; leave that off on a public instance.
+**Who runs it (`LEGAL_NAME`, `CONTACT_EMAIL`, `LEGAL_JURISDICTION`).** Shown on `/privacy`, `/terms`, and the footer of every public page. Set all three, and have the two pages reviewed, before launch.
+
+**Server mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).** Sends password reset and email verification links. DigitalOcean blocks outbound ports 25, 465, and 587 on droplets, so use a provider that accepts another port (Mailgun, Mailjet, Postmark, and SendGrid take 2525) and set `SMTP_PORT` to it. Without `SMTP_HOST` and `MAIL_FROM`, the "Forgot password?" link is hidden and new accounts are not asked to verify their email. Use a sending domain with SPF and DKIM set up, or the links land in spam. This account is not lent to books for their own letters unless you set `SMTP_SHARED=1`; leave that off on a public instance.
 
 **Pro billing (`STRIPE_*`, five values).** Without all five, Settings says billing is not set up and nobody can reach Pro. In the Stripe Dashboard:
 
@@ -57,7 +59,7 @@ Then add what you need from [.env.example](../.env.example), which describes eve
 
 Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
 
-**Books' mailboxes** need no server settings. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
+**Books' mailboxes** need no server settings, but they send over ports 465 and 587, which DigitalOcean blocks by default: ask DigitalOcean support to lift the SMTP block before launch, or Mail and automations cannot send (reading the inbox over IMAP still works). Test from the droplet with `nc -vz smtp.gmail.com 587`. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
 
 **Mail hosts that books save** must resolve to public addresses and use port 25, 465, 587, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
 
@@ -67,7 +69,7 @@ Run it end to end with test keys and the card `4242 4242 4242 4242` before switc
 docker compose --profile guard up -d --build
 ```
 
-The web container applies any new SQL files in `drizzle/` on boot, then listens on `127.0.0.1:3000`. If a required setting is missing, it exits and the reason is the last line of `docker compose logs web`.
+The web container applies any new SQL files in `drizzle/` on boot, then listens on `127.0.0.1:3000`. If a required setting is missing, it exits and the reason is the last line of `docker compose logs web` (and `docker compose ps` shows `web` as healthy once `/api/health` answers).
 
 `--profile guard` also starts `disk-guard`. It watches free space on the database disk. When less than 1 GB is free, it stops the app, then asks Postgres to shut down while there is still room to finish its checkpoint. The containers stay stopped (`restart: unless-stopped` does not bring them back). Free some disk, then start again with the same command. Set `DISK_FREE_MIN_BYTES` in `.env` to change the cutoff. The guard mounts the Docker socket, so it can stop containers on this machine; it is not published to the internet. Container logs are capped at 30 MB each so the logs themselves do not fill the disk.
 
