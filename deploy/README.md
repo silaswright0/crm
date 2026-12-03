@@ -2,6 +2,23 @@
 
 One droplet runs the web app and Postgres together with Docker Compose, and Caddy in front of them for HTTPS. Moving to a managed database later is a change of `DATABASE_URL`.
 
+## Quick path
+
+With the droplet created and an A record pointing at it (section 1), from the project folder on the droplet:
+
+```bash
+sudo bash deploy/setup-droplet.sh     # updates, swap, firewall, Docker, Caddy (safe to re-run)
+bash deploy/init-env.sh               # writes .env with fresh secrets; then fill in legal, mail, Stripe
+bash deploy/preflight.sh              # checks settings, DNS, mail ports, Compose; changes nothing
+sudo bash deploy/caddy.sh             # HTTPS for the domain in APP_URL
+docker compose --profile guard up -d --build
+bash deploy/smoke.sh                  # HTTPS, health, headers, closed database port
+```
+
+Later: `bash deploy/update.sh` ships a new version (backup, pull, rebuild, wait for healthy, smoke test), `bash deploy/backup.sh` dumps the database, and `bash deploy/restore.sh <dump>` puts one back. At boot the app prints a `[setup]` line in `docker compose logs web` for anything a public launch still needs (mail, Stripe, legal details).
+
+The sections below explain each step and do the same things by hand.
+
 ## 1. Droplet, DNS, and firewall
 
 Create an Ubuntu 24.04 droplet with at least 2 GB of memory, with an SSH key rather than a password. Point an A record at its address, for example `crm.example.com`.
@@ -57,7 +74,13 @@ Then add what you need from [.env.example](../.env.example), which describes eve
 3. Turn on the Customer portal (Settings › Billing › Customer portal) with cancellation allowed. "Manage billing" and the Free card in Settings open it.
 4. Copy the secret and publishable keys into `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY`.
 
-Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
+Or let the script do steps 1–3 with your secret key; it prints the values for `.env` (run it once with test keys and again with live keys):
+
+```bash
+STRIPE_SECRET_KEY=sk_test_... APP_URL=https://crm.example.com node --experimental-strip-types scripts/stripe-setup.ts
+```
+
+It also prints `STRIPE_PORTAL_CONFIGURATION`, so the portal it made is the one "Manage billing" opens. Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
 
 **Books' mailboxes** need no server settings, but they send over ports 465 and 587, which DigitalOcean blocks by default: ask DigitalOcean support to lift the SMTP block before launch, or Mail and automations cannot send (reading the inbox over IMAP still works). Test from the droplet with `nc -vz smtp.gmail.com 587`. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
 
@@ -100,24 +123,23 @@ Open `https://crm.example.com`, open a workspace, and sign in. Every new book st
 ## Updating
 
 ```bash
-git pull
-docker compose --profile guard up -d --build
+bash deploy/update.sh
 ```
 
-New migrations run on boot. Back up the database first (below).
+It backs up the database, pulls, rebuilds, waits for the `web` healthcheck, and runs the smoke test. By hand: `bash deploy/backup.sh`, `git pull`, `docker compose --profile guard up -d --build`. New migrations run on boot.
 
 ## Backups
 
-The database lives in the `pgdata` Docker volume. Droplet backups cover it. For a file you can restore anywhere:
+The database lives in the `pgdata` Docker volume. Droplet backups cover it. For a file you can restore anywhere, `bash deploy/backup.sh` writes a checked dump to `deploy/backups/` (git-ignored, private) and keeps 14 days. Run it nightly from `crontab -e`:
 
 ```bash
-docker compose exec -T postgres pg_dump -U busyns -Fc busyns > musterlog-$(date +%F).dump
+15 3 * * * cd /home/you/crm && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
 ```
 
-Copy dumps off the droplet (for example to DigitalOcean Spaces), and try a restore once before launch:
+Copy dumps off the droplet too (for example to DigitalOcean Spaces): a backup on the same disk does not survive losing the droplet. Try a restore once before launch; it asks you to type RESTORE first:
 
 ```bash
-docker compose exec -T postgres pg_restore -U busyns -d busyns --clean --if-exists < musterlog-YYYY-MM-DD.dump
+bash deploy/restore.sh deploy/backups/musterlog-YYYY-MM-DDTHHMMSSZ.dump
 ```
 
 ## Limits

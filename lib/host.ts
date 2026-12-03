@@ -9,6 +9,31 @@ export function exitUnlessProductionHost() {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
   }
+  for (const warning of productionWarnings()) console.warn(`[setup] ${warning}`);
+}
+
+/** Optional settings that a public launch still needs, printed once at boot so they show in
+ * `docker compose logs web`. The app runs without them; these features are just off. */
+export function productionWarnings(env: Record<string, string | undefined> = process.env) {
+  if (env.NODE_ENV !== "production") return [];
+  const warnings: string[] = [];
+  if (!env.SMTP_HOST?.trim() || !env.MAIL_FROM?.trim()) {
+    warnings.push("SMTP_HOST and MAIL_FROM are not set: password reset is hidden and new accounts are not asked to verify their email.");
+  } else if (["25", "465", "587", ""].includes((env.SMTP_PORT ?? "").trim())) {
+    warnings.push(`SMTP_PORT is ${env.SMTP_PORT?.trim() || "587 (default)"}. DigitalOcean blocks 25, 465, and 587 on droplets; use your provider's alternate port (often 2525) unless the block was lifted.`);
+  }
+  const stripe = ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_MONTHLY", "STRIPE_PRICE_YEARLY"];
+  const missingStripe = stripe.filter((name) => !env[name]?.trim());
+  if (missingStripe.length === stripe.length) {
+    warnings.push("Stripe is not set up: nobody can start Pro.");
+  } else if (missingStripe.length > 0) {
+    warnings.push(`Stripe is half set up; missing ${missingStripe.join(", ")}. Billing stays off until all five are set.`);
+  } else if (env.STRIPE_SECRET_KEY?.startsWith("sk_test_")) {
+    warnings.push("Stripe is in test mode (sk_test_ key): real cards will not be charged.");
+  }
+  const legal = ["LEGAL_NAME", "CONTACT_EMAIL", "LEGAL_JURISDICTION"].filter((name) => !env[name]?.trim());
+  if (legal.length > 0) warnings.push(`${legal.join(", ")} not set: /privacy and /terms do not name who runs this service.`);
+  return warnings;
 }
 
 export function assertProductionHost() {

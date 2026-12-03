@@ -89,6 +89,8 @@ export async function createPortal(workspace: BillingWorkspace) {
   const portal = await stripe().billingPortal.sessions.create({
     customer: workspace.stripeCustomerId,
     return_url: `${appBase()}/settings`,
+    // Set by scripts/stripe-setup.ts. Without it Stripe uses the portal saved in the Dashboard.
+    ...(process.env.STRIPE_PORTAL_CONFIGURATION ? { configuration: process.env.STRIPE_PORTAL_CONFIGURATION } : {}),
   });
   return portal.url;
 }
