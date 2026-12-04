@@ -32,6 +32,8 @@ describe("mail hosts a book saves", () => {
   test("only mail ports are accepted", async () => {
     production();
     assert.deepEqual(await checkMailHost("203.0.113.9", 5432), { ok: false, problem: "host-port" });
+    // Port 25 is relay between mail servers; books submit mail, so it is not accepted either.
+    assert.deepEqual(await checkMailHost("203.0.113.9", 25), { ok: false, problem: "host-port" });
   });
 
   test("in production a private address is refused even when typed as an IP", async () => {
@@ -67,6 +69,10 @@ describe("mail errors", () => {
     assert.equal(providerForHost("smtp.mail.me.com")?.key, "icloud");
     assert.equal(providerForHost("smtp.office365.com")?.appPassword, null);
     assert.equal(providerForHost("mail.example.com"), null);
+    // Every suggested setting uses 587, which hosts such as Hetzner leave open when they block 465.
+    for (const host of ["smtp.gmail.com", "smtp.mail.me.com", "smtp.fastmail.com", "smtp.mail.yahoo.com", "smtp.zoho.com"]) {
+      assert.equal(providerForHost(host)?.port, 587, host);
+    }
   });
 });
 

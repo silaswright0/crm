@@ -5,7 +5,9 @@ import { BlockList, isIP } from "node:net";
 // user types: the Postgres container, the droplet metadata service, or anything else on the private
 // network. Every user-saved host is resolved here, and only public addresses on mail ports pass.
 
-export const MAIL_PORTS = [25, 465, 587, 2525] as const;
+// Submission ports only. Port 25 is server-to-server relay, which a book never needs, and most hosts
+// block it; leaving it out keeps "MusterLog does not use port 25" true for hosting providers.
+export const MAIL_PORTS = [465, 587, 2525] as const;
 export const IMAP_PORT = 993;
 
 const blocked = new BlockList();

@@ -130,7 +130,7 @@ export const mailProblems = {
   },
   "host-port": {
     label: "Port not allowed",
-    text: "Use a mail port: 465, 587, 2525, or 25.",
+    text: "Use a mail submission port: 587 (most providers), 465, or 2525.",
   },
   plan: {
     label: "Pro plan",

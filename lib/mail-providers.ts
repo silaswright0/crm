@@ -5,6 +5,8 @@ export type MailProvider = {
   key: string;
   name: string;
   /** SMTP host to suggest. The inbox is read from the matching imap.* host (see lib/mail.ts). */
+  // Every provider here accepts 587 (STARTTLS), so that is the port suggested: some hosts, such as
+  // Hetzner, open 587 but block 465.
   host: string;
   port: number;
   /** Where in the provider's account settings an app password is made, or null if it has none. */
@@ -34,7 +36,7 @@ export const MAIL_PROVIDERS: MailProvider[] = [
     key: "fastmail",
     name: "Fastmail",
     host: "smtp.fastmail.com",
-    port: 465,
+    port: 587,
     appPassword: "Settings › Privacy & Security › Manage app passwords",
     matches: /(^|\.)fastmail\.com$/i,
   },
@@ -42,7 +44,7 @@ export const MAIL_PROVIDERS: MailProvider[] = [
     key: "yahoo",
     name: "Yahoo Mail",
     host: "smtp.mail.yahoo.com",
-    port: 465,
+    port: 587,
     appPassword: "Account info › Account security › Generate app password",
     matches: /(^|\.)yahoo\.com$/i,
   },
@@ -50,7 +52,7 @@ export const MAIL_PROVIDERS: MailProvider[] = [
     key: "zoho",
     name: "Zoho Mail",
     host: "smtp.zoho.com",
-    port: 465,
+    port: 587,
     appPassword: "accounts.zoho.com › Security › App passwords",
     matches: /(^|\.)zoho\.(com|eu|in)$/i,
   },

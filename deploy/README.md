@@ -84,7 +84,7 @@ It also prints `STRIPE_PORTAL_CONFIGURATION`, so the portal it made is the one "
 
 **Books' mailboxes** need no server settings, but they send over ports 465 and 587, which DigitalOcean blocks by default: ask DigitalOcean support to lift the SMTP block before launch, or Mail and automations cannot send (reading the inbox over IMAP still works). Test from the droplet with `nc -vz smtp.gmail.com 587`. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
 
-**Mail hosts that books save** must resolve to public addresses and use port 25, 465, 587, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
+**Mail hosts that books save** must resolve to public addresses and use port 587, 465, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
 
 ## 4. Build and start
 
