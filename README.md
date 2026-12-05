@@ -29,7 +29,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 ## Running it
 
-- **Production:** [deploy/README.md](deploy/README.md) covers a DigitalOcean droplet with Docker Compose and Caddy. Scripts in `deploy/` set up the droplet, write `.env`, check readiness, back up and restore, ship updates, and smoke-test the live site; `scripts/stripe-setup.ts` creates the Stripe product, prices, portal, and webhook.
+- **Production:** [deploy/README.md](deploy/README.md) covers a Vultr server (chosen because it leaves outbound mail ports 465 and 587 open) with Docker Compose and Caddy. Scripts in `deploy/` set up the server, write `.env`, check readiness, back up and restore, ship updates, and smoke-test the live site; `scripts/stripe-setup.ts` creates the Stripe product, prices, portal, and webhook.
 - **Local development:** see the end of the same file.
 - **Configuration:** every environment variable is described in [.env.example](.env.example).
 

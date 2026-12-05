@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu 24.04 droplet for MusterLog: security updates, swap, firewall,
-# Docker, and Caddy. Safe to run again. Run from the project folder:  sudo bash deploy/setup-droplet.sh
+# One-time setup of a fresh Ubuntu 24.04 server (Vultr) for MusterLog: security updates, swap, firewall,
+# Docker, and Caddy. Safe to run again. Run from the project folder:  sudo bash deploy/setup-server.sh
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Run with sudo: sudo bash deploy/setup-droplet.sh" >&2
+  echo "Run with sudo: sudo bash deploy/setup-server.sh" >&2
   exit 1
 fi
 
@@ -33,7 +33,7 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 # Docker publishes ports around ufw, which is why docker-compose.yml binds Postgres and the app to
-# 127.0.0.1. Add a DigitalOcean Cloud Firewall (22, 80, 443) as well; it sits outside the droplet.
+# 127.0.0.1. Attach a Vultr Firewall group (22, 80, 443) as well; it sits outside the server.
 
 step "Docker"
 if command -v docker >/dev/null; then

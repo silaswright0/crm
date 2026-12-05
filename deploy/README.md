@@ -1,13 +1,13 @@
-# Run MusterLog on a DigitalOcean droplet
+# Run MusterLog on a Vultr server
 
-One droplet runs the web app and Postgres together with Docker Compose, and Caddy in front of them for HTTPS. Moving to a managed database later is a change of `DATABASE_URL`.
+One Vultr server runs the web app and Postgres together with Docker Compose, and Caddy in front of them for HTTPS. Moving to a managed database later is a change of `DATABASE_URL`.
 
 ## Quick path
 
-With the droplet created and an A record pointing at it (section 1), from the project folder on the droplet:
+With the server created and an A record pointing at it (section 1), from the project folder on the server:
 
 ```bash
-sudo bash deploy/setup-droplet.sh     # updates, swap, firewall, Docker, Caddy (safe to re-run)
+sudo bash deploy/setup-server.sh      # updates, swap, firewall, Docker, Caddy (safe to re-run)
 bash deploy/init-env.sh               # writes .env with fresh secrets; then fill in legal, mail, Stripe
 bash deploy/preflight.sh              # checks settings, DNS, mail ports, Compose; changes nothing
 sudo bash deploy/caddy.sh             # HTTPS for the domain in APP_URL
@@ -19,13 +19,15 @@ Later: `bash deploy/update.sh` ships a new version (backup, pull, rebuild, wait 
 
 The sections below explain each step and do the same things by hand.
 
-## 1. Droplet, DNS, and firewall
+## 1. Server, DNS, and firewall
 
-Create an Ubuntu 24.04 droplet with at least 2 GB of memory, with an SSH key rather than a password. Point an A record at its address, for example `crm.example.com`.
+MusterLog runs on Vultr because Vultr leaves outbound mail ports **465 and 587** open (it blocks only port 25), and each book sends its email through its own provider on those ports. DigitalOcean, Linode, and several others block them and do not lift the block on request.
 
-Add a DigitalOcean Cloud Firewall that allows inbound **22, 80, and 443** only. Compose binds Postgres and the web app to `127.0.0.1`, so they are not reachable from outside anyway; the firewall keeps it that way if a port mapping changes.
+In the Vultr console: **Deploy → Cloud Compute**, location **Toronto** (keeps Canadian customers' data in Canada), image **Ubuntu 24.04 LTS x64**, a plan with at least **2 GB** of memory, your **SSH key**, and **Automatic Backups** on. Point an A record at the server's IPv4 address, for example `crm.example.com`.
 
-Turn on droplet backups, or schedule a `pg_dump` (see [Backups](#backups)).
+Under **Network → Firewall**, create a firewall group that allows inbound **22, 80, and 443** only and attach it to the server. Compose binds Postgres and the web app to `127.0.0.1`, so they are not reachable from outside anyway; the firewall keeps it that way if a port mapping changes.
+
+Vultr's Ubuntu image logs you in as `root`. The scripts work as root; if you add a regular user with sudo later, `setup-server.sh` puts it in the docker group.
 
 ## 2. Docker and swap
 
@@ -38,7 +40,7 @@ sudo usermod -aG docker "$USER"
 
 Open a new shell so the docker group applies.
 
-On a 2 GB droplet, add swap before the first build, or `next build` can run out of memory:
+On a 2 GB server, add swap before the first build, or `next build` can run out of memory:
 
 ```bash
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
@@ -47,7 +49,7 @@ echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
 ## 3. Configuration
 
-Copy this project onto the droplet (`git clone`, or `scp`). In the project folder, write `.env`. Compose reads `.env` as plain text and does not run commands in it, so generate the secrets with the shell while writing the file:
+Copy this project onto the server (`git clone`, or `scp`). In the project folder, write `.env`. Compose reads `.env` as plain text and does not run commands in it, so generate the secrets with the shell while writing the file:
 
 ```bash
 cat > .env <<EOF
@@ -65,7 +67,7 @@ Then add what you need from [.env.example](../.env.example), which describes eve
 
 **Who runs it (`LEGAL_NAME`, `CONTACT_EMAIL`, `LEGAL_JURISDICTION`).** Shown on `/privacy`, `/terms`, and the footer of every public page. Set all three, and have the two pages reviewed, before launch.
 
-**Server mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).** Sends password reset and email verification links. DigitalOcean blocks outbound ports 25, 465, and 587 on droplets, so use a provider that accepts another port (Mailgun, Mailjet, Postmark, and SendGrid take 2525) and set `SMTP_PORT` to it. Without `SMTP_HOST` and `MAIL_FROM`, the "Forgot password?" link is hidden and new accounts are not asked to verify their email. Use a sending domain with SPF and DKIM set up, or the links land in spam. This account is not lent to books for their own letters unless you set `SMTP_SHARED=1`; leave that off on a public instance.
+**Server mail (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).** Sends password reset and email verification links through a transactional mail provider (Mailgun, Postmark, SendGrid, Mailjet, Resend). Use port 587; 2525 also works with most of them if a host ever blocks 587. Without `SMTP_HOST` and `MAIL_FROM`, the "Forgot password?" link is hidden and new accounts are not asked to verify their email. Use a sending domain with SPF and DKIM set up, or the links land in spam. This account is not lent to books for their own letters unless you set `SMTP_SHARED=1`; leave that off on a public instance.
 
 **Pro billing (`STRIPE_*`, five values).** Without all five, Settings says billing is not set up and nobody can reach Pro. In the Stripe Dashboard:
 
@@ -82,7 +84,7 @@ STRIPE_SECRET_KEY=sk_test_... APP_URL=https://crm.example.com node --experimenta
 
 It also prints `STRIPE_PORTAL_CONFIGURATION`, so the portal it made is the one "Manage billing" opens. Run it end to end with test keys and the card `4242 4242 4242 4242` before switching to live keys and live Prices.
 
-**Books' mailboxes** need no server settings, but they send over ports 465 and 587, which DigitalOcean blocks by default: ask DigitalOcean support to lift the SMTP block before launch, or Mail and automations cannot send (reading the inbox over IMAP still works). Test from the droplet with `nc -vz smtp.gmail.com 587`. Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
+**Books' mailboxes** need no server settings. They send over ports 587 and 465, which Vultr leaves open; `bash deploy/preflight.sh` checks this on the server. On a host that blocks them, Mail and automations cannot send (reading the inbox over IMAP still works). Each book enters its provider's SMTP host on the Mail page; accounts with two-step verification use an app password (the page lists the settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho). Outlook.com and Microsoft 365 no longer accept app passwords, so they cannot connect yet. Google sign-in is not offered; leave `GOOGLE_MAIL_ENABLED` and the `GOOGLE_*` values unset.
 
 **Mail hosts that books save** must resolve to public addresses and use port 587, 465, or 2525, and their passwords only go over TLS. `MAIL_ALLOW_PRIVATE_HOSTS=1` lifts the address check, for a private network you control only.
 
@@ -130,13 +132,13 @@ It backs up the database, pulls, rebuilds, waits for the `web` healthcheck, and 
 
 ## Backups
 
-The database lives in the `pgdata` Docker volume. Droplet backups cover it. For a file you can restore anywhere, `bash deploy/backup.sh` writes a checked dump to `deploy/backups/` (git-ignored, private) and keeps 14 days. Run it nightly from `crontab -e`:
+The database lives in the `pgdata` Docker volume. Vultr's Automatic Backups cover it. For a file you can restore anywhere, `bash deploy/backup.sh` writes a checked dump to `deploy/backups/` (git-ignored, private) and keeps 14 days. Run it nightly from `crontab -e`:
 
 ```bash
-15 3 * * * cd /home/you/crm && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
+15 3 * * * cd /root/crm && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
 ```
 
-Copy dumps off the droplet too (for example to DigitalOcean Spaces): a backup on the same disk does not survive losing the droplet. Try a restore once before launch; it asks you to type RESTORE first:
+Copy dumps off the server too (for example to Vultr Object Storage): a backup on the same disk does not survive losing the server. Try a restore once before launch; it asks you to type RESTORE first:
 
 ```bash
 bash deploy/restore.sh deploy/backups/musterlog-YYYY-MM-DDTHHMMSSZ.dump

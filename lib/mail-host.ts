@@ -2,7 +2,7 @@ import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 
 // A book can save its own SMTP host, so the server would otherwise open a socket to any address a
-// user types: the Postgres container, the droplet metadata service, or anything else on the private
+// user types: the Postgres container, the cloud metadata service, or anything else on the private
 // network. Every user-saved host is resolved here, and only public addresses on mail ports pass.
 
 // Submission ports only. Port 25 is server-to-server relay, which a book never needs, and most hosts

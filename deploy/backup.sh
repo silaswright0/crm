@@ -2,9 +2,9 @@
 # Dumps the database to deploy/backups/ (or $BACKUP_DIR) and keeps the newest 14 days.
 # Usage:  bash deploy/backup.sh
 # Nightly at 03:15, from `crontab -e` (adjust the path):
-#   15 3 * * * cd /home/you/crm && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
-# Copy the dumps off the droplet too (for example to DigitalOcean Spaces): a backup on the same disk
-# does not survive losing the droplet.
+#   15 3 * * * cd /root/crm && bash deploy/backup.sh >> deploy/backups/backup.log 2>&1
+# Copy the dumps off the server too (for example to Vultr Object Storage): a backup on the same disk
+# does not survive losing the server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

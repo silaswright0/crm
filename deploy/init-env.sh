@@ -33,10 +33,10 @@ LEGAL_NAME=
 CONTACT_EMAIL=
 LEGAL_JURISDICTION=
 
-# Server mail for password reset and email verification. DigitalOcean blocks 25, 465, and 587:
-# use your provider's alternate port, often 2525.
+# Server mail for password reset and email verification, through a transactional mail provider.
+# 587 works on Vultr; most providers also accept 2525 if a host ever blocks 587.
 SMTP_HOST=
-SMTP_PORT=2525
+SMTP_PORT=587
 SMTP_USER=
 SMTP_PASS=
 MAIL_FROM=

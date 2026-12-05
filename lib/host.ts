@@ -19,8 +19,8 @@ export function productionWarnings(env: Record<string, string | undefined> = pro
   const warnings: string[] = [];
   if (!env.SMTP_HOST?.trim() || !env.MAIL_FROM?.trim()) {
     warnings.push("SMTP_HOST and MAIL_FROM are not set: password reset is hidden and new accounts are not asked to verify their email.");
-  } else if (["25", "465", "587", ""].includes((env.SMTP_PORT ?? "").trim())) {
-    warnings.push(`SMTP_PORT is ${env.SMTP_PORT?.trim() || "587 (default)"}. DigitalOcean blocks 25, 465, and 587 on droplets; use your provider's alternate port (often 2525) unless the block was lifted.`);
+  } else if ((env.SMTP_PORT ?? "").trim() === "25") {
+    warnings.push("SMTP_PORT is 25, which most hosts (Vultr included) block. Use your provider's submission port: 587, or 2525.");
   }
   const stripe = ["STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_MONTHLY", "STRIPE_PRICE_YEARLY"];
   const missingStripe = stripe.filter((name) => !env[name]?.trim());

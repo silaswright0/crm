@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ships the latest main to the droplet: back up, pull, rebuild, wait until healthy, smoke test.
+# Ships the latest main to the server: back up, pull, rebuild, wait until healthy, smoke test.
 # Usage, from the project folder:  bash deploy/update.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

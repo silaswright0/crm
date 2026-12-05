@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a droplet is ready before `docker compose up`: settings, DNS, outbound mail ports, and the
+# Checks a server is ready before `docker compose up`: settings, DNS, outbound mail ports, and the
 # Compose file. Changes nothing. Usage, from the project folder:  bash deploy/preflight.sh
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -54,9 +54,9 @@ domain="${domain%%/*}"
 here=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -vE '^(10|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.' | grep -E '^[0-9.]+$' | head -n 1)
 there=$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR==1 {print $1}')
 if [[ -z "$there" ]]; then
-  fail "$domain does not resolve yet; add an A record pointing at this droplet"
+  fail "$domain does not resolve yet; add an A record pointing at this server"
 elif [[ -n "$here" && "$there" != "$here" ]]; then
-  warn "$domain points at $there but this droplet looks like $here"
+  warn "$domain points at $there but this server looks like $here"
 else
   ok "$domain resolves to $there"
 fi
@@ -75,7 +75,7 @@ fi
 if probe smtp.gmail.com 587; then
   ok "books' mail: port 587 is open (Gmail, iCloud, and others can send)"
 else
-  fail "books' mail: port 587 is blocked. Ask DigitalOcean support to lift the SMTP block, or Mail and automations cannot send"
+  fail "books' mail: port 587 is blocked by this host, so Mail and automations cannot send. MusterLog needs a host that allows outbound 587 (Vultr does)"
 fi
 probe imap.gmail.com 993 && ok "books' inboxes: IMAP 993 is open" || warn "IMAP 993 looks blocked: inboxes cannot be read"
 
@@ -83,9 +83,9 @@ echo "Docker"
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   docker compose config -q && ok "docker-compose.yml is valid with this .env" || fail "docker compose config failed"
 else
-  fail "Docker with the compose plugin is not installed (sudo bash deploy/setup-droplet.sh)"
+  fail "Docker with the compose plugin is not installed (sudo bash deploy/setup-server.sh)"
 fi
-command -v caddy >/dev/null && ok "Caddy is installed" || warn "Caddy is not installed (sudo bash deploy/setup-droplet.sh)"
+command -v caddy >/dev/null && ok "Caddy is installed" || warn "Caddy is not installed (sudo bash deploy/setup-server.sh)"
 
 echo
 if (( fails > 0 )); then

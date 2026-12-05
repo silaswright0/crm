@@ -5,7 +5,7 @@ import { productionWarnings } from "@/lib/host";
 const complete = {
   NODE_ENV: "production",
   SMTP_HOST: "smtp.example.com",
-  SMTP_PORT: "2525",
+  SMTP_PORT: "587",
   MAIL_FROM: "MusterLog <no-reply@example.com>",
   STRIPE_SECRET_KEY: "sk_live_x",
   STRIPE_PUBLISHABLE_KEY: "pk_live_x",
@@ -32,8 +32,9 @@ test("each missing piece is named", () => {
   assert.match(all, /LEGAL_NAME, CONTACT_EMAIL, LEGAL_JURISDICTION/);
 });
 
-test("blocked SMTP ports, half-set Stripe, and test keys are called out", () => {
-  assert.match(productionWarnings({ ...complete, SMTP_PORT: "587" }).join(), /DigitalOcean blocks/);
+test("port 25, half-set Stripe, and test keys are called out", () => {
+  assert.match(productionWarnings({ ...complete, SMTP_PORT: "25" }).join(), /most hosts \(Vultr included\) block/);
+  assert.deepEqual(productionWarnings({ ...complete, SMTP_PORT: "2525" }), []);
   assert.match(productionWarnings({ ...complete, STRIPE_WEBHOOK_SECRET: "" }).join(), /missing STRIPE_WEBHOOK_SECRET/);
   assert.match(productionWarnings({ ...complete, STRIPE_SECRET_KEY: "sk_test_x" }).join(), /test mode/);
 });
