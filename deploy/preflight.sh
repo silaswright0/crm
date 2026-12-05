@@ -20,8 +20,8 @@ get() {
   local line
   line=$(grep -E "^$1=" .env | tail -n 1) || true
   line="${line#*=}"
-  line="${line%\"}"
-  line="${line#\"}"
+  # Values may be wrapped in double or single quotes (init-env.sh single-quotes SMTP_PASS).
+  if [[ "$line" == \"*\" || "$line" == \'*\' ]]; then line="${line:1:${#line}-2}"; fi
   printf '%s' "$line"
 }
 
@@ -71,6 +71,20 @@ elif probe "$smtp_host" "${smtp_port:-587}"; then
   ok "server mail: $smtp_host:${smtp_port:-587} is reachable"
 else
   fail "server mail: cannot reach $smtp_host:${smtp_port:-587} (blocked port? try your provider's alternate port, often 2525)"
+fi
+if [[ -n "$smtp_host" ]]; then
+  [[ -n "$(get SMTP_USER)" && -n "$(get SMTP_PASS)" ]] && ok "server mail: username and app password are set"     || fail "server mail: SMTP_USER or SMTP_PASS is empty"
+  # Gmail and iCloud only send as the signed-in address; anything else is rejected or rewritten.
+  if [[ "$smtp_host" == smtp.gmail.com || "$smtp_host" == smtp.mail.me.com ]]; then
+    sender=$(get MAIL_FROM)
+    sender="${sender##*<}"
+    sender="${sender%>*}"
+    if [[ "${sender,,}" == "$(get SMTP_USER | tr '[:upper:]' '[:lower:]')" ]]; then
+      ok "server mail: sends as $sender"
+    else
+      warn "server mail: MAIL_FROM ($sender) is not SMTP_USER; $smtp_host only sends as the signed-in address"
+    fi
+  fi
 fi
 if probe smtp.gmail.com 587; then
   ok "books' mail: port 587 is open (Gmail, iCloud, and others can send)"
