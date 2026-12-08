@@ -21,6 +21,7 @@ const desks = [
   { href: "/mail", label: "Mail" },
   { href: "/automations", label: "Automations" },
   { href: "/mcp", label: "MCP" },
+  { href: "/developers", label: "API" },
 ];
 
 const settings = [{ href: "/settings", label: "Settings" }];

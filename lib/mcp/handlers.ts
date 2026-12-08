@@ -7,25 +7,31 @@ import {
   getOrganization,
   getPerson,
   listAutomations,
-  listMessages,
   listOrganizations,
   listPeople,
 } from "@/lib/db/queries";
 import { hookEndpoint } from "@/lib/desk";
+import { ContextError, getEmailContext, getLetter, lettersNeedingReply, listMail, searchMail } from "@/lib/email-context";
 import { isRecordId } from "@/lib/ids";
-import { mailDeliveryFor, syncMailbox } from "@/lib/mail";
+import { mailDeliveryFor } from "@/lib/mail";
 import { isPro, PRO_REQUIRED } from "@/lib/plan";
 import type { PipelineKind } from "@/lib/types";
 
+/** "missing" is a record that is not on this book; "pro" needs the Pro plan; anything else is a
+ * request the book cannot take as given. The REST API turns these into 404, 403, and 400. */
+export type ToolErrorCode = "missing" | "pro" | "invalid";
+
 export class ToolError extends Error {
-  constructor(message: string) {
+  code: ToolErrorCode;
+  constructor(message: string, code: ToolErrorCode = "invalid") {
     super(message);
     this.name = "ToolError";
+    this.code = code;
   }
 }
 
 function unwrap<T>(result: BookResult<T>) {
-  if (!result.ok) throw new ToolError(result.error);
+  if (!result.ok) throw new ToolError(result.error, result.code === "missing" ? "missing" : result.code === "pro" ? "pro" : "invalid");
   return result.data;
 }
 
@@ -65,13 +71,22 @@ function portOf(value: unknown) {
   return Number.NaN;
 }
 
+async function contextCall<T>(run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ContextError) throw new ToolError(error.message, error.code);
+    throw error;
+  }
+}
+
 const handlers: Record<string, (workspaceId: string, args: Record<string, unknown>) => Promise<unknown>> = {
   async list_people(workspaceId) {
     return listPeople(workspaceId);
   },
   async get_person(workspaceId, args) {
     const row = await getPerson(workspaceId, requiredId(args, "id"));
-    if (!row) throw new ToolError("That person is not on this book.");
+    if (!row) throw new ToolError("That person is not on this book.", "missing");
     return {
       id: row.person.id,
       name: row.person.name,
@@ -93,7 +108,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
   async update_person(workspaceId, args) {
     const id = requiredId(args, "id");
     const current = await getPerson(workspaceId, id);
-    if (!current) throw new ToolError("That person is not on this book.");
+    if (!current) throw new ToolError("That person is not on this book.", "missing");
     const name = Object.prototype.hasOwnProperty.call(args, "name") ? str(args, "name") : current.person.name;
     const organizationId = optionalId(args, "organizationId");
     return unwrap(
@@ -112,7 +127,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
   },
   async get_organization(workspaceId, args) {
     const row = await getOrganization(workspaceId, requiredId(args, "id"));
-    if (!row) throw new ToolError("That organization is not on this book.");
+    if (!row) throw new ToolError("That organization is not on this book.", "missing");
     return {
       id: row.organization.id,
       name: row.organization.name,
@@ -131,7 +146,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
   async update_organization(workspaceId, args) {
     const id = requiredId(args, "id");
     const current = await getOrganization(workspaceId, id);
-    if (!current) throw new ToolError("That organization is not on this book.");
+    if (!current) throw new ToolError("That organization is not on this book.", "missing");
     return unwrap(
       await book.updateOrganization(workspaceId, {
         id,
@@ -156,7 +171,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
   },
   async get_card(workspaceId, args) {
     const row = await getCard(workspaceId, requiredId(args, "id"));
-    if (!row) throw new ToolError("That card is not on this book.");
+    if (!row) throw new ToolError("That card is not on this book.", "missing");
     return {
       id: row.card.id,
       title: row.card.title,
@@ -194,7 +209,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
   async update_card(workspaceId, args) {
     const id = requiredId(args, "id");
     const current = await getCard(workspaceId, id);
-    if (!current) throw new ToolError("That card is not on this book.");
+    if (!current) throw new ToolError("That card is not on this book.", "missing");
     const personId = optionalId(args, "personId");
     const value = dollars(args, "value");
     return unwrap(
@@ -290,29 +305,32 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       }),
     );
   },
+  async get_email_context(workspaceId, args) {
+    return contextCall(() => getEmailContext(workspaceId, args));
+  },
+  async list_letters_needing_reply(workspaceId, args) {
+    return contextCall(() => lettersNeedingReply(workspaceId, args));
+  },
+  async search_mail(workspaceId, args) {
+    return contextCall(() => searchMail(workspaceId, args));
+  },
+  async get_mail(workspaceId, args) {
+    return contextCall(() => getLetter(workspaceId, args.id));
+  },
   async list_mail(workspaceId, args) {
-    const box = args.box === "in" || args.box === "out" ? args.box : null;
-    if (!box) throw new ToolError("Box is in or out.");
-    await syncMailbox(workspaceId);
-    const rows = await listMessages(workspaceId, box);
-    const letters = (box === "out" ? rows.filter((letter) => letter.delivered) : rows).slice(0, 40);
-    return letters.map((letter) => ({
-      id: letter.id,
-      direction: letter.direction,
-      fromAddress: letter.fromAddress,
-      toAddress: letter.toAddress,
-      subject: letter.subject,
-      body: letter.body,
-      personId: letter.personId,
-      createdAt: letter.createdAt,
-    }));
+    return contextCall(() => listMail(workspaceId, args, "readable"));
+  },
+  async list_mail_subjects(workspaceId, args) {
+    return contextCall(() => listMail(workspaceId, { ...args, detail: "subjects" }));
   },
   async send_mail(workspaceId, args) {
+    const replyToId = optionalId(args, "replyToId");
     return unwrap(
       await book.sendLetter(workspaceId, {
         to: str(args, "to"),
         subject: str(args, "subject"),
         body: typeof args.body === "string" ? args.body : "",
+        replyToId: replyToId ?? null,
       }),
     );
   },
@@ -376,7 +394,7 @@ export async function callTool(workspaceId: string, name: string, args: Record<s
   const run = handlers[name];
   if (!run) throw new ToolError("That tool is not on this server.");
   // lib/mcp/http.ts already refuses tokens from Free books; this holds even if a new caller skips that.
-  if (!(await isPro(workspaceId))) throw new ToolError(PRO_REQUIRED);
+  if (!(await isPro(workspaceId))) throw new ToolError(PRO_REQUIRED, "pro");
   return run(workspaceId, args);
 }
 

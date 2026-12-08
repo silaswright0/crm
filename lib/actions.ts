@@ -22,6 +22,7 @@ import { passwordResetAvailable } from "@/lib/system-mail";
 import { emailVerificationRequired, isVerified, sendVerification } from "@/lib/email-verification";
 import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingInterval } from "@/lib/billing";
 import { deleteWorkspace } from "@/lib/account";
+import { mintApiKey, revokeApiKey } from "@/lib/api/keys";
 import { importOrganizations, importPeople, importSource } from "@/lib/import";
 import { BATCH_ROWS, DUPLICATE_MODES, type DuplicateMode, type ImportKind, type ImportSummary } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
@@ -492,6 +493,28 @@ async function proWorkspace() {
 /** book.ts re-checks the plan; if the book left Pro mid-request, say so instead of doing nothing. */
 function upgradeIfRefused(result: { ok: boolean; code?: string }) {
   if (!result.ok && result.code === "pro") redirect(UPGRADE);
+}
+
+const API_ISSUED = "ml_api_issued";
+
+/** A new API key, shown once on the Developers page by way of a two-minute cookie. */
+export async function createApiKey(formData: FormData) {
+  const session = await proWorkspace();
+  if (!allow(`api-key:${session.workspace.id}`, 20, HOUR_MS)) redirect("/developers?error=slow");
+  const result = await mintApiKey(session.workspace.id, session.user.id, text(formData.get("name")));
+  if (!result.ok) redirect(`/developers?error=${encodeURIComponent(result.error)}`);
+  const jar = await cookies();
+  jar.set(API_ISSUED, `${result.id}.${result.key}`, issuedCookie(120, "/developers"));
+  refresh();
+  redirect("/developers");
+}
+
+export async function deleteApiKey(formData: FormData) {
+  const session = await proWorkspace();
+  const id = optionalId(formData.get("id"));
+  if (id) await revokeApiKey(session.workspace.id, id);
+  refresh();
+  redirect("/developers");
 }
 
 export async function mintMcpToken() {

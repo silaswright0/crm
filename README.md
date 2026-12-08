@@ -17,6 +17,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 - **Mail:** send from the book and read the inbox and sent folders, through the book's own SMTP / IMAP mailbox
 - **Automations:** one email per rule, sent when a card enters a stage or when another system calls the book's webhook (`POST /api/hooks`); due letters leave on the hour
 - **MCP:** an MCP server at `/api/mcp` so an AI assistant can work in the book, using a token minted on the MCP page
+- **REST API:** plain HTTP and JSON at `/api/v1` (people, organizations, cards, notes, mail) for your own code and tools like Zapier, with named API keys made on the API page. Pro only. The reference is on that page
 
 **Accounts**
 
@@ -35,8 +36,8 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 ## How it is put together
 
-- `app/`: pages and route handlers. Signed-in pages live under `app/(app)/`. The API routes are `api/auth` (Auth.js), `api/hooks` (webhook automations), `api/mcp`, `api/stripe/webhook`, `api/billing/portal`, `api/issued`, and `api/search`.
-- `lib/book.ts`: every change to a book, always scoped to one workspace. The web forms (`lib/actions.ts`) and the MCP tools (`lib/mcp/`) both go through it.
+- `app/`: pages and route handlers. Signed-in pages live under `app/(app)/`. The API routes are `api/auth` (Auth.js), `api/hooks` (webhook automations), `api/mcp`, `api/v1` (the REST API, routed in `lib/api/rest.ts`), `api/stripe/webhook`, `api/billing/portal`, `api/issued`, and `api/search`.
+- `lib/book.ts`: every change to a book, always scoped to one workspace. The web forms (`lib/actions.ts`), the MCP tools (`lib/mcp/`), and the REST API (which calls the MCP handlers) all go through it.
 - `lib/db/queries.ts`: reads. `lib/db/schema.ts`: tables.
 - `drizzle/*.sql`: hand-written migrations. The web container applies new ones on boot (`scripts/migrate.mjs`), one transaction per file.
 - `lib/schedule.ts`: queued automation letters, sent hourly from inside the web process.
@@ -49,7 +50,7 @@ It is built for **one web process**. Rate limits, the mailbox sync cache, and th
 ## Security notes
 
 - Production refuses to boot without an https `APP_URL`, an `AUTH_SECRET` of 32 characters or more, and a separate `SECRETS_KEY`.
-- Mailbox passwords and Google tokens are encrypted at rest (AES-256-GCM). MCP tokens, webhook tokens, and password reset links are stored only as SHA-256 hashes; a token is shown once, when it is made.
+- Mailbox passwords and Google tokens are encrypted at rest (AES-256-GCM). MCP tokens, API keys, webhook tokens, and password reset links are stored only as SHA-256 hashes; a token is shown once, when it is made.
 - Mail hosts a book saves must resolve to public addresses on mail ports, and passwords only travel over TLS.
 - A password reset signs out every session that signed in before it.
 

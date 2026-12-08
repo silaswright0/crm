@@ -172,7 +172,7 @@ export function classifyMailError(error: unknown): MailProblem | "read" {
 
 export async function deliverMail(
   workspaceId: string,
-  input: { to: string; subject: string; text: string },
+  input: { to: string; subject: string; text: string; inReplyTo?: string | null },
 ): Promise<{ ok: true } | { ok: false; problem: MailProblem }> {
   // Last check before anything leaves: every path that sends (forms, MCP, the scheduler) ends here.
   if (!(await isPro(workspaceId))) return { ok: false, problem: "plan" };
@@ -189,6 +189,8 @@ export async function deliverMail(
       to: input.to,
       subject: input.subject,
       text: input.text,
+      // A reply carries the original's Message-ID so mail apps file it in the same conversation.
+      ...(input.inReplyTo ? { inReplyTo: input.inReplyTo, references: input.inReplyTo } : {}),
     });
     return { ok: true };
   } catch (error) {

@@ -16,7 +16,8 @@ import {
   stages,
   workspaces,
 } from "@/lib/db/schema";
-import { isEmail, organizationDomain, parseDollars, todayISO } from "@/lib/format";
+import { emailAddress, isEmail, organizationDomain, parseDollars, todayISO } from "@/lib/format";
+import { messageIdOf, replySubject } from "@/lib/email-text";
 import { isRecordId } from "@/lib/ids";
 import { tokenHash as webhookTokenHash } from "@/lib/tokens";
 import { deliverMail, mailDeliveryFor, mailProblems, verifyMailLogin, type MailProblem } from "@/lib/mail";
@@ -812,17 +813,34 @@ export async function clearGoogleMail(workspaceId: string) {
   return ok({ cleared: true });
 }
 
-export async function sendLetter(workspaceId: string, input: { to: string; subject: string; body: string }) {
+export async function sendLetter(
+  workspaceId: string,
+  input: { to: string; subject: string; body: string; replyToId?: string | null },
+) {
   if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
-  const to = input.to.trim().toLowerCase();
-  const subject = input.subject.trim();
+  let to = input.to.trim().toLowerCase();
+  let subject = input.subject.trim();
   const body = input.body.trim();
+  let inReplyTo: string | null = null;
+  // Answering a letter on the book: the recipient and subject default to the original's, and the
+  // reply is threaded onto it in the recipient's mail app.
+  if (input.replyToId) {
+    if (!recordId(input.replyToId)) return err("That letter id is not valid.", "invalid");
+    const [original] = await db
+      .select({ direction: messages.direction, fromAddress: messages.fromAddress, toAddress: messages.toAddress, subject: messages.subject, externalId: messages.externalId })
+      .from(messages)
+      .where(and(eq(messages.id, input.replyToId), eq(messages.workspaceId, workspaceId)));
+    if (!original) return err("That letter is not on this book.", "missing");
+    if (!to) to = emailAddress(original.direction === "in" ? original.fromAddress : original.toAddress.split(",")[0]) ?? "";
+    if (!subject) subject = replySubject(original.subject);
+    inReplyTo = messageIdOf(original.externalId);
+  }
   if (!isEmail(to) || !subject || !body) return err("A recipient, a subject, and a letter are required.", "invalid");
 
   const account = await mailDeliveryFor(workspaceId);
   if (!account) return err("Save a mail host before a letter can leave this book.", "host");
 
-  const delivered = await deliverMail(workspaceId, { to, subject, text: body });
+  const delivered = await deliverMail(workspaceId, { to, subject, text: body, inReplyTo });
   if (!delivered.ok) {
     if (delivered.problem === "login") return err("Save a mail host before a letter can leave this book.", "host");
     return err(mailProblems[delivered.problem].text, delivered.problem);
@@ -847,7 +865,7 @@ export async function sendLetter(workspaceId: string, input: { to: string; subje
     })
     .returning({ id: messages.id });
   if (!letter) return err("The letter left, but it could not be stored.");
-  return ok({ id: letter.id, to, subject, delivered: true });
+  return ok({ id: letter.id, to, subject, delivered: true, threaded: Boolean(inReplyTo) });
 }
 
 export async function createStageAutomation(

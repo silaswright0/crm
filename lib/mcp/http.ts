@@ -97,7 +97,7 @@ async function handleOne(request: Request, message: RpcMessage, workspaceId: str
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "MusterLog", version: "0.1.0" },
         instructions:
-          "This token opens one workspace. send_mail sends immediately and stores the letter only after the mail server accepts it. Stage and webhook rules wait whole days and hours, up to 90 days, and due letters leave on the hour.",
+          "This token opens one workspace. Before writing to someone, call get_email_context: it shows the conversation, anything already scheduled to them, and a ready reply. To work through unanswered mail, start with list_letters_needing_reply. send_mail sends immediately and stores the letter only after the mail server accepts it. Stage and webhook rules wait whole days and hours, up to 90 days, and due letters leave on the hour.",
       },
     });
   }
