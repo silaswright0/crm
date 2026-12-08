@@ -3,7 +3,7 @@ import { createPerson } from "@/lib/actions";
 import { listPeople } from "@/lib/db/queries";
 import { requireWorkspace } from "@/lib/session";
 import { formatWhen } from "@/lib/format";
-import { EmptyLine, FilterChips, PageHeader, QuietMark, buttonClass, fieldClass, tableHeadClass } from "@/components/ui";
+import { EmptyLine, FilterChips, PageHeader, QuietMark, buttonClass, ghostClass, fieldClass, tableHeadClass } from "@/components/ui";
 
 export default async function PeoplePage({
   searchParams,
@@ -21,7 +21,12 @@ export default async function PeoplePage({
   return (
     <div>
       <PageHeader title="People" lede="Everyone on the book, whether or not they have a card.">
-        <FilterChips base="/people" filter={filter} />
+        <div className="flex flex-wrap items-center gap-3">
+          <FilterChips base="/people" filter={filter} />
+          <Link href="/people/import" className={ghostClass}>
+            Import
+          </Link>
+        </div>
       </PageHeader>
       <form action={createPerson} className="mb-6 flex flex-wrap items-end gap-2">
         <input name="name" required placeholder="Name" aria-label="Name" className={`${fieldClass} max-w-56`} />

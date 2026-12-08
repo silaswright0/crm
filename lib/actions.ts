@@ -22,6 +22,8 @@ import { passwordResetAvailable } from "@/lib/system-mail";
 import { emailVerificationRequired, isVerified, sendVerification } from "@/lib/email-verification";
 import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingInterval } from "@/lib/billing";
 import { deleteWorkspace } from "@/lib/account";
+import { importOrganizations, importPeople, importSource } from "@/lib/import";
+import { BATCH_ROWS, DUPLICATE_MODES, type DuplicateMode, type ImportKind, type ImportSummary } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { tokenHash as hashToken } from "@/lib/tokens";
@@ -251,6 +253,35 @@ export async function createOrganization(formData: FormData) {
   if (!result.ok) return;
   refresh();
   if (text(formData.get("return")) === "record") redirect(`/organizations/${result.data.id}`);
+}
+
+/** One batch of an import from the People or Organizations import page. The page sends at most
+ * BATCH_ROWS rows at a time; every row is checked again on the server. */
+export async function importBatch(input: {
+  kind: ImportKind;
+  rows: unknown[];
+  duplicates: DuplicateMode;
+  source: string;
+  last: boolean;
+}): Promise<ImportSummary | { error: string }> {
+  const { workspace } = await requireWorkspace();
+  if (input?.kind !== "people" && input?.kind !== "organizations") return { error: "Choose people or organizations." };
+  if (!Array.isArray(input.rows) || input.rows.length > BATCH_ROWS) return { error: "That batch is too large." };
+  if (!DUPLICATE_MODES.includes(input.duplicates)) return { error: "Choose what to do with duplicates." };
+  // 5,000 rows is 25 batches or more; this leaves room for a few imports in a row.
+  if (!allow(`import:${workspace.id}`, 150, HOUR_MS)) return { error: "Too many imports in the last hour. Wait a while, then try again." };
+  const options = { duplicates: input.duplicates, source: importSource(input.source) };
+  try {
+    const summary =
+      input.kind === "people"
+        ? await importPeople(workspace.id, input.rows, options)
+        : await importOrganizations(workspace.id, input.rows, options);
+    if (input.last) refresh();
+    return summary;
+  } catch (error) {
+    console.error("import failed", error instanceof Error ? error.message : "unknown");
+    return { error: "That batch could not be saved. Nothing from it was written; try again." };
+  }
 }
 
 export async function updatePerson(formData: FormData) {

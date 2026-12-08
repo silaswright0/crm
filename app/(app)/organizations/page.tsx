@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createOrganization } from "@/lib/actions";
 import { listOrganizations } from "@/lib/db/queries";
 import { requireWorkspace } from "@/lib/session";
-import { EmptyLine, FilterChips, PageHeader, QuietMark, buttonClass, fieldClass, tableHeadClass } from "@/components/ui";
+import { EmptyLine, FilterChips, PageHeader, QuietMark, buttonClass, ghostClass, fieldClass, tableHeadClass } from "@/components/ui";
 
 export default async function OrganizationsPage({
   searchParams,
@@ -20,7 +20,12 @@ export default async function OrganizationsPage({
   return (
     <div>
       <PageHeader title="Organizations" lede="The shops, studios, and companies those people belong to.">
-        <FilterChips base="/organizations" filter={filter} />
+        <div className="flex flex-wrap items-center gap-3">
+          <FilterChips base="/organizations" filter={filter} />
+          <Link href="/organizations/import" className={ghostClass}>
+            Import
+          </Link>
+        </div>
       </PageHeader>
       <form action={createOrganization} className="mb-6 flex flex-wrap items-end gap-2">
         <input name="name" required placeholder="Name" aria-label="Name" className={`${fieldClass} max-w-64`} />
