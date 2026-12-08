@@ -164,10 +164,13 @@ export const automations = pgTable("automations", {
   triggerKind: automationTriggerEnum("trigger_kind").notNull(),
   stageId: uuid("stage_id").references(() => stages.id, { onDelete: "set null" }),
   delayHours: integer("delay_hours").notNull().default(0),
-  subject: text("subject").notNull(),
-  body: text("body").notNull(),
+  /** Null when the rule sends no letter. */
+  subject: text("subject"),
+  body: text("body"),
   moveToStageId: uuid("move_to_stage_id").references(() => stages.id, { onDelete: "set null" }),
   moveDelayHours: integer("move_delay_hours").notNull().default(0),
+  /** Webhook rules: the stage a new card opens in. Null when the rule adds no card. */
+  cardStageId: uuid("card_stage_id").references(() => stages.id, { onDelete: "set null" }),
   webhookTokenHash: text("webhook_token_hash").unique(),
   webhookTokenHint: text("webhook_token_hint"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

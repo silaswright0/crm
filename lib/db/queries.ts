@@ -233,6 +233,7 @@ export async function listAutomationStages(workspaceId: string) {
       id: stages.id,
       name: stages.name,
       pipelineName: pipelines.name,
+      pipelineKind: pipelines.kind,
     })
     .from(stages)
     .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
@@ -241,6 +242,8 @@ export async function listAutomationStages(workspaceId: string) {
 }
 
 const moveStages = alias(stages, "move_stages");
+const cardStages = alias(stages, "card_stages");
+const cardPipelines = alias(pipelines, "card_pipelines");
 
 export async function listAutomations(workspaceId: string) {
   return db
@@ -248,6 +251,7 @@ export async function listAutomations(workspaceId: string) {
       id: automations.id,
       name: automations.name,
       triggerKind: automations.triggerKind,
+      stageId: automations.stageId,
       stageName: stages.name,
       pipelineName: pipelines.name,
       delayHours: automations.delayHours,
@@ -257,11 +261,16 @@ export async function listAutomations(workspaceId: string) {
       moveToStageId: automations.moveToStageId,
       moveStageName: moveStages.name,
       moveDelayHours: automations.moveDelayHours,
+      cardStageId: automations.cardStageId,
+      cardStageName: cardStages.name,
+      cardPipelineName: cardPipelines.name,
     })
     .from(automations)
     .leftJoin(stages, eq(automations.stageId, stages.id))
     .leftJoin(pipelines, eq(stages.pipelineId, pipelines.id))
     .leftJoin(moveStages, eq(automations.moveToStageId, moveStages.id))
+    .leftJoin(cardStages, eq(automations.cardStageId, cardStages.id))
+    .leftJoin(cardPipelines, eq(cardStages.pipelineId, cardPipelines.id))
     .where(eq(automations.workspaceId, workspaceId))
     .orderBy(asc(automations.createdAt));
 }

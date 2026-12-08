@@ -350,6 +350,9 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       moveToStageName: rule.moveStageName,
       moveDelayDays: rule.moveToStageId ? Math.floor(rule.moveDelayHours / 24) : null,
       moveDelayHours: rule.moveToStageId ? rule.moveDelayHours % 24 : null,
+      cardStageId: rule.cardStageId,
+      cardStageName: rule.cardStageName,
+      cardBoard: rule.cardPipelineName,
       hookUrl: rule.triggerKind === "webhook" ? hookEndpoint() : null,
       // The token itself is only returned by create_webhook_automation; it is stored as a hash.
       tokenEndsWith: rule.webhookTokenHint,
@@ -374,6 +377,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
     const created = unwrap(
       await book.createWebhookAutomation(workspaceId, {
         name: str(args, "name"),
+        cardStageId: str(args, "cardStageId"),
         subject: str(args, "subject"),
         body: typeof args.body === "string" ? args.body : "",
         delayDays: args.delayDays,

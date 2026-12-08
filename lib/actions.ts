@@ -589,24 +589,34 @@ export async function sendMail(formData: FormData) {
   redirect("/mail?box=sent");
 }
 
+/** A ticked action's fields, or blanks when its box is unticked (the form sends nothing for an
+ * unticked box, and a disabled section sends no fields either). */
+function ticked(formData: FormData, box: string, value: string) {
+  return formData.get(box) === "on" ? text(formData.get(value)) : "";
+}
+
+function automationError(code: string | undefined) {
+  if (code === "delay" || code === "move" || code === "actions" || code === "invalid") redirect(`/automations?error=${code}`);
+  if (code === "full") redirect("/automations?error=hooks");
+}
+
 export async function createStageAutomation(formData: FormData) {
   const session = await proWorkspace();
   if (!session) return;
   const result = await book.createStageAutomation(session.workspace.id, {
     name: text(formData.get("name")),
-    subject: text(formData.get("subject")),
-    body: text(formData.get("body")),
     stageId: text(formData.get("stageId")),
-    delayDays: text(formData.get("delayDays")),
-    delayHours: text(formData.get("delayHours")),
-    moveToStageId: text(formData.get("moveToStageId")),
-    moveDelayDays: text(formData.get("moveDelayDays")),
-    moveDelayHours: text(formData.get("moveDelayHours")),
+    subject: ticked(formData, "sendLetter", "subject"),
+    body: ticked(formData, "sendLetter", "body"),
+    delayDays: ticked(formData, "sendLetter", "delayDays"),
+    delayHours: ticked(formData, "sendLetter", "delayHours"),
+    moveToStageId: ticked(formData, "moveCard", "moveToStageId"),
+    moveDelayDays: ticked(formData, "moveCard", "moveDelayDays"),
+    moveDelayHours: ticked(formData, "moveCard", "moveDelayHours"),
   });
   upgradeIfRefused(result);
   if (!result.ok) {
-    if (result.code === "delay") redirect("/automations?error=delay");
-    if (result.code === "move") redirect("/automations?error=move");
+    automationError(result.code);
     return;
   }
   refresh();
@@ -618,15 +628,15 @@ export async function createWebhookAutomation(formData: FormData) {
   if (!session) return;
   const result = await book.createWebhookAutomation(session.workspace.id, {
     name: text(formData.get("name")),
-    subject: text(formData.get("subject")),
-    body: text(formData.get("body")),
-    delayDays: text(formData.get("delayDays")),
-    delayHours: text(formData.get("delayHours")),
+    cardStageId: ticked(formData, "addCard", "cardStageId"),
+    subject: ticked(formData, "sendLetter", "subject"),
+    body: ticked(formData, "sendLetter", "body"),
+    delayDays: ticked(formData, "sendLetter", "delayDays"),
+    delayHours: ticked(formData, "sendLetter", "delayHours"),
   });
   upgradeIfRefused(result);
   if (!result.ok) {
-    if (result.code === "full") redirect("/automations?error=hooks");
-    if (result.code === "delay") redirect("/automations?error=delay");
+    automationError(result.code);
     return;
   }
   await issueHookToken(result.data.id, result.data.webhookToken);

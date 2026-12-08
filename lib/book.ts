@@ -19,6 +19,7 @@ import {
 import { emailAddress, isEmail, organizationDomain, parseDollars, todayISO } from "@/lib/format";
 import { messageIdOf, replySubject } from "@/lib/email-text";
 import { isRecordId } from "@/lib/ids";
+import { companyDomain } from "@/lib/import-fields";
 import { tokenHash as webhookTokenHash } from "@/lib/tokens";
 import { deliverMail, mailDeliveryFor, mailProblems, verifyMailLogin, type MailProblem } from "@/lib/mail";
 import { checkMailHost } from "@/lib/mail-host";
@@ -30,7 +31,7 @@ import type { PipelineKind } from "@/lib/types";
 export type BookErr = {
   ok: false;
   error: string;
-  code?: "missing" | "last" | "full" | "invalid" | "delay" | "move" | "host" | "pro" | MailProblem;
+  code?: "missing" | "last" | "full" | "invalid" | "delay" | "move" | "actions" | "host" | "pro" | MailProblem;
   kind?: PipelineKind;
 };
 
@@ -263,6 +264,47 @@ async function findOrCreatePerson(workspaceId: string, name: string, organizatio
   return created.id;
 }
 
+/** Insert a card with its onboarding checklist and its "opened" line. Returns the card id. */
+async function openCard(
+  workspaceId: string,
+  input: {
+    pipelineId: string;
+    kind: PipelineKind;
+    stageId: string;
+    organizationId: string;
+    personId: string | null;
+    title: string;
+    valueCents: number | null;
+    openedBy: string;
+  },
+) {
+  const [card] = await db
+    .insert(cards)
+    .values({
+      workspaceId,
+      pipelineId: input.pipelineId,
+      stageId: input.stageId,
+      organizationId: input.organizationId,
+      personId: input.personId,
+      title: input.title,
+      valueCents: input.valueCents,
+    })
+    .returning({ id: cards.id });
+  if (!card) return null;
+  if (input.kind === "onboarding") {
+    await db.insert(checklistItems).values(ONBOARDING_STEPS.map((label, position) => ({ cardId: card.id, label, done: false, position })));
+  }
+  await db.insert(activities).values({
+    workspaceId,
+    cardId: card.id,
+    personId: input.personId,
+    organizationId: input.organizationId,
+    kind: "created",
+    body: input.openedBy,
+  });
+  return card.id;
+}
+
 export async function createCard(
   workspaceId: string,
   input: { stageId: string; organization: string; person: string; title: string; value: string },
@@ -284,40 +326,18 @@ export async function createCard(
   const personId = personName ? await findOrCreatePerson(workspaceId, personName, organization.id) : null;
   if (personName && !personId) return err("Could not add the person.");
 
-  const [card] = await db
-    .insert(cards)
-    .values({
-      workspaceId,
-      pipelineId: stage.pipeline.id,
-      stageId: stage.stage.id,
-      organizationId: organization.id,
-      personId,
-      title: input.title.trim() || organizationName,
-      valueCents: stage.pipeline.kind === "sales" ? parseDollars(input.value) : null,
-    })
-    .returning({ id: cards.id });
-  if (!card) return err("Could not open the card.");
-
-  if (stage.pipeline.kind === "onboarding") {
-    await db.insert(checklistItems).values(
-      ONBOARDING_STEPS.map((label, position) => ({
-        cardId: card.id,
-        label,
-        done: false,
-        position,
-      })),
-    );
-  }
-
-  await db.insert(activities).values({
-    workspaceId,
-    cardId: card.id,
-    personId,
+  const card = await openCard(workspaceId, {
+    pipelineId: stage.pipeline.id,
+    kind: stage.pipeline.kind,
+    stageId: stage.stage.id,
     organizationId: organization.id,
-    kind: "created",
-    body: "Opened the card.",
+    personId,
+    title: input.title.trim() || organizationName,
+    valueCents: stage.pipeline.kind === "sales" ? parseDollars(input.value) : null,
+    openedBy: "Opened the card.",
   });
-  return ok({ id: card.id });
+  if (!card) return err("Could not open the card.");
+  return ok({ id: card });
 }
 
 export async function moveCard(workspaceId: string, cardId: string, stageId: string) {
@@ -868,15 +888,28 @@ export async function sendLetter(
   return ok({ id: letter.id, to, subject, delivered: true, threaded: Boolean(inReplyTo) });
 }
 
+/** The letter half of a rule: both a subject and a letter, or neither (the rule sends nothing).
+ * undefined when only one of the two was filled in. */
+function letterInput(subjectRaw: string | undefined, bodyRaw: string | undefined) {
+  const subject = (subjectRaw ?? "").trim();
+  const body = (bodyRaw ?? "").trim();
+  if (!subject && !body) return null;
+  if (!subject || !body) return undefined;
+  return { subject, body };
+}
+
+const LETTER_HALF = "A letter needs both a subject and the letter itself.";
+
 export async function createStageAutomation(
   workspaceId: string,
   input: {
     name: string;
-    subject: string;
-    body: string;
     stageId: string;
-    delayDays: unknown;
-    delayHours: unknown;
+    /** Optional, together. Blank sends no letter. */
+    subject?: string;
+    body?: string;
+    delayDays?: unknown;
+    delayHours?: unknown;
     /** Optional. Blank keeps the card in the rule's stage. */
     moveToStageId?: string;
     moveDelayDays?: unknown;
@@ -885,12 +918,12 @@ export async function createStageAutomation(
 ) {
   if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const name = input.name.trim();
-  const subject = input.subject.trim();
-  const body = input.body.trim();
   const stageId = recordId(input.stageId);
-  const wait = waitSpan(input.delayDays, input.delayHours);
+  if (!name || !stageId) return err("A name and a stage are required.", "invalid");
+  const letter = letterInput(input.subject, input.body);
+  if (letter === undefined) return err(LETTER_HALF, "invalid");
+  const wait = letter ? waitSpan(input.delayDays, input.delayHours) : 0;
   if (wait === null) return err(WAIT_ERROR, "delay");
-  if (!name || !subject || !body || !stageId) return err("A name, a stage, a subject, and a letter are required.", "invalid");
 
   const [stage] = await db
     .select({ id: stages.id, pipelineId: stages.pipelineId })
@@ -898,7 +931,7 @@ export async function createStageAutomation(
     .where(and(eq(stages.id, stageId), eq(stages.workspaceId, workspaceId)));
   if (!stage) return err("That stage is not on this book.", "missing");
 
-  // The optional move: another stage on the same board, after its own wait from when the card arrived.
+  // The move: another stage on the same board, after its own wait from when the card arrived.
   const moveTarget = (input.moveToStageId ?? "").trim();
   let moveToStageId: string | null = null;
   let moveDelayHours = 0;
@@ -918,6 +951,7 @@ export async function createStageAutomation(
     moveToStageId = target.id;
     moveDelayHours = moveWait;
   }
+  if (!letter && !moveToStageId) return err("A stage rule sends a letter, moves the card, or both. Choose at least one.", "actions");
 
   const [rule] = await db
     .insert(automations)
@@ -927,8 +961,8 @@ export async function createStageAutomation(
       triggerKind: "stage",
       stageId,
       delayHours: wait,
-      subject,
-      body,
+      subject: letter?.subject ?? null,
+      body: letter?.body ?? null,
       moveToStageId,
       moveDelayHours,
     })
@@ -939,15 +973,38 @@ export async function createStageAutomation(
 
 export async function createWebhookAutomation(
   workspaceId: string,
-  input: { name: string; subject: string; body: string; delayDays: unknown; delayHours: unknown },
+  input: {
+    name: string;
+    /** Optional. The stage a new card opens in; blank adds no card. */
+    cardStageId?: string;
+    /** Optional, together. Blank sends no letter. */
+    subject?: string;
+    body?: string;
+    delayDays?: unknown;
+    delayHours?: unknown;
+  },
 ) {
   if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   const name = input.name.trim();
-  const subject = input.subject.trim();
-  const body = input.body.trim();
-  const wait = waitSpan(input.delayDays, input.delayHours);
+  if (!name) return err("A name is required.", "invalid");
+  const letter = letterInput(input.subject, input.body);
+  if (letter === undefined) return err(LETTER_HALF, "invalid");
+  const wait = letter ? waitSpan(input.delayDays, input.delayHours) : 0;
   if (wait === null) return err(WAIT_ERROR, "delay");
-  if (!name || !subject || !body) return err("A name, a subject, and a letter are required.", "invalid");
+
+  let cardStageId: string | null = null;
+  const cardTarget = (input.cardStageId ?? "").trim();
+  if (cardTarget) {
+    const targetId = recordId(cardTarget);
+    if (!targetId) return err("Choose the stage new cards open in.", "invalid");
+    const [stage] = await db
+      .select({ id: stages.id })
+      .from(stages)
+      .where(and(eq(stages.id, targetId), eq(stages.workspaceId, workspaceId)));
+    if (!stage) return err("That stage is not on this book.", "missing");
+    cardStageId = stage.id;
+  }
+  if (!letter && !cardStageId) return err("A webhook rule adds a card, sends a letter, or both. Choose at least one.", "actions");
 
   const [held] = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -963,14 +1020,109 @@ export async function createWebhookAutomation(
       name,
       triggerKind: "webhook",
       delayHours: wait,
-      subject,
-      body,
+      subject: letter?.subject ?? null,
+      body: letter?.body ?? null,
+      cardStageId,
       webhookTokenHash: webhookTokenHash(webhookToken),
       webhookTokenHint: webhookToken.slice(-4),
     })
     .returning({ id: automations.id });
   if (!rule) return err("Could not save the rule.");
   return ok({ id: rule.id, webhookToken });
+}
+
+export type HookContact = { email: string; name: string; company: string; title: string; note: string };
+
+/** The organization a webhook contact belongs to: the company they gave, else the one they are
+ * already under, else the one their email domain points at (made if needed), else one named after them. */
+async function hookOrganization(workspaceId: string, contact: HookContact, current: string | null) {
+  if (contact.company) return (await findOrCreateOrganization(workspaceId, contact.company))?.id ?? null;
+  if (current) return current;
+  const domain = companyDomain(contact.email.split("@")[1] ?? "");
+  if (domain) {
+    const [byDomain] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.workspaceId, workspaceId), sql`lower(${organizations.domain}) = ${domain}`));
+    if (byDomain) return byDomain.id;
+    const [created] = await db.insert(organizations).values({ workspaceId, name: domain, domain }).returning({ id: organizations.id });
+    if (!created) return null;
+    await db.insert(activities).values({ workspaceId, organizationId: created.id, kind: "created", body: "Added to the book by a webhook." });
+    return created.id;
+  }
+  return (await findOrCreateOrganization(workspaceId, contact.name || contact.email))?.id ?? null;
+}
+
+/** What a webhook rule with a card stage does: find or add the person by email, then open a card
+ * for them in that stage, unless they already have an open card on that board, which gets a note
+ * instead. A new card runs its stage's own rules, as a card moved there by hand does. */
+export async function addCardFromWebhook(workspaceId: string, stageId: string, ruleName: string, contact: HookContact) {
+  const [stage] = await db
+    .select({ stage: stages, pipeline: pipelines })
+    .from(stages)
+    .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
+    .where(and(eq(stages.id, stageId), eq(stages.workspaceId, workspaceId)));
+  if (!stage) return err("The rule's stage is not on this book any more.", "missing");
+
+  const [found] = await db
+    .select()
+    .from(people)
+    .where(and(eq(people.workspaceId, workspaceId), sql`lower(${people.email}) = ${contact.email}`))
+    .orderBy(asc(people.createdAt))
+    .limit(1);
+  const organizationId = await hookOrganization(workspaceId, contact, found?.organizationId ?? null);
+  if (!organizationId) return err("Could not add the organization.");
+
+  let personId: string;
+  if (found) {
+    personId = found.id;
+    if (!found.organizationId) await db.update(people).set({ organizationId, updatedAt: new Date() }).where(eq(people.id, found.id));
+  } else {
+    const [created] = await db
+      .insert(people)
+      .values({ workspaceId, name: contact.name || contact.email, email: contact.email, organizationId })
+      .returning({ id: people.id });
+    if (!created) return err("Could not add the person.");
+    personId = created.id;
+    await db.insert(activities).values({ workspaceId, personId, organizationId, kind: "created", body: "Added to the book by a webhook." });
+  }
+
+  const [open] = await db
+    .select({ id: cards.id, organizationId: cards.organizationId })
+    .from(cards)
+    .innerJoin(stages, eq(cards.stageId, stages.id))
+    .where(and(eq(cards.workspaceId, workspaceId), eq(cards.pipelineId, stage.pipeline.id), eq(cards.personId, personId), eq(stages.kind, "open")))
+    .orderBy(asc(cards.createdAt))
+    .limit(1);
+  if (open) {
+    await db.insert(activities).values({
+      workspaceId,
+      cardId: open.id,
+      personId,
+      organizationId: open.organizationId,
+      kind: "note",
+      body: [`Came in again through the webhook "${ruleName}".`, contact.note].filter(Boolean).join("\n\n"),
+    });
+    return ok({ personId, cardId: open.id, cardCreated: false });
+  }
+
+  const card = await openCard(workspaceId, {
+    pipelineId: stage.pipeline.id,
+    kind: stage.pipeline.kind,
+    stageId: stage.stage.id,
+    organizationId,
+    personId,
+    title: contact.title || contact.name || contact.company || contact.email,
+    valueCents: null,
+    openedBy: `Opened the card from the webhook "${ruleName}".`,
+  });
+  if (!card) return err("Could not open the card.");
+  if (contact.note) {
+    await db.insert(activities).values({ workspaceId, cardId: card, personId, organizationId, kind: "note", body: contact.note });
+  }
+  await enqueueStageLetters(workspaceId, personId, stage.stage.id);
+  await enqueueStageMoves(workspaceId, card, stage.stage.id);
+  return ok({ personId, cardId: card, cardCreated: true });
 }
 
 /** Replace a webhook rule's token. The old one stops working at once; the new one is returned only here. */

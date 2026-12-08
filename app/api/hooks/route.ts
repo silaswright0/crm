@@ -26,8 +26,7 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "POST a JSON body with an email." }, { status: 400 });
   }
-  const email = body && typeof body === "object" && "email" in body ? String((body as { email: unknown }).email) : "";
-  const result = await enqueueWebhook(token, email);
+  const result = await enqueueWebhook(token, body);
   if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
-  return Response.json({ ok: true, dueAt: result.dueAt }, { status: 202 });
+  return Response.json(result, { status: 202 });
 }

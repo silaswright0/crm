@@ -31,10 +31,12 @@ export async function enqueueStageLetters(workspaceId: string, personId: string 
   const email = emailAddress(person?.email);
   if (!email) return;
 
-  const rules = await db
+  const rows = await db
     .select()
     .from(automations)
     .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId)));
+  // A move-only rule has no letter to queue.
+  const rules = rows.flatMap((rule) => (rule.subject && rule.body ? [{ ...rule, subject: rule.subject, body: rule.body }] : []));
   if (rules.length === 0) return;
 
   await db.insert(scheduledSends).values(
@@ -77,9 +79,23 @@ export async function enqueueStageMoves(workspaceId: string, cardId: string, sta
   );
 }
 
-export async function enqueueWebhook(token: string, emailRaw: string) {
-  const email = emailAddress(emailRaw);
-  if (!email) return { ok: false as const, status: 400, error: "An email is required." };
+const HOOK_FIELDS = { name: 200, company: 200, title: 200, note: 5000 } as const;
+
+/** The contact a webhook call describes. Only email is required; the rest is trimmed text, capped. */
+export function hookContact(payload: unknown) {
+  const source = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const email = emailAddress(typeof source.email === "string" ? source.email : "");
+  if (!email) return null;
+  const field = (name: keyof typeof HOOK_FIELDS) => {
+    const value = source[name];
+    return typeof value === "string" || typeof value === "number" ? String(value).trim().slice(0, HOOK_FIELDS[name]) : "";
+  };
+  return { email, name: field("name"), company: field("company"), title: field("title"), note: field("note") };
+}
+
+export async function enqueueWebhook(token: string, payload: unknown) {
+  const contact = hookContact(payload);
+  if (!contact) return { ok: false as const, status: 400, error: "An email is required." };
 
   const [row] = await db
     .select({ rule: automations, plan: workspaces.plan })
@@ -89,27 +105,53 @@ export async function enqueueWebhook(token: string, emailRaw: string) {
   if (!row) return { ok: false as const, status: 404, error: "That webhook is not on a book." };
   if (row.plan !== "pro") return { ok: false as const, status: 403, error: "This book is not on Pro." };
   if (!allow(`hook:${token}`, 60, HOUR_MS)) {
-    return { ok: false as const, status: 429, error: "This webhook is receiving too much mail. Wait and try again." };
+    return { ok: false as const, status: 429, error: "This webhook is receiving too many calls. Wait and try again." };
   }
 
-  const [pending] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(scheduledSends)
-    .where(and(eq(scheduledSends.automationId, row.rule.id), isNull(scheduledSends.sentAt), isNull(scheduledSends.abandonedAt)));
-  if ((pending?.n ?? 0) >= 100) {
-    return { ok: false as const, status: 429, error: "This webhook already has 100 letters waiting." };
+  const { rule } = row;
+  const letter = rule.subject && rule.body ? { subject: rule.subject, body: rule.body } : null;
+  if (!letter && !rule.cardStageId) {
+    return { ok: false as const, status: 409, error: "This rule has nothing left to do: the stage it added cards to was removed." };
   }
 
-  const dueAt = dueAfterHours(row.rule.delayHours);
-  await db.insert(scheduledSends).values({
-    workspaceId: row.rule.workspaceId,
-    automationId: row.rule.id,
-    toAddress: email,
-    subject: row.rule.subject,
-    body: row.rule.body,
-    dueAt,
-  });
-  return { ok: true as const, dueAt: dueAt.toISOString() };
+  if (letter) {
+    const [pending] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(scheduledSends)
+      .where(and(eq(scheduledSends.automationId, rule.id), isNull(scheduledSends.sentAt), isNull(scheduledSends.abandonedAt)));
+    if ((pending?.n ?? 0) >= 100) {
+      return { ok: false as const, status: 429, error: "This webhook already has 100 letters waiting." };
+    }
+  }
+
+  let card: { personId: string; cardId: string; cardCreated: boolean } | null = null;
+  if (rule.cardStageId) {
+    // book.ts imports this module, so it is loaded here, when a card is added, rather than at the top.
+    const book = await import("@/lib/book");
+    const added = await book.addCardFromWebhook(rule.workspaceId, rule.cardStageId, rule.name, contact);
+    if (!added.ok) return { ok: false as const, status: added.code === "missing" ? 409 : 500, error: added.error };
+    card = added.data;
+  }
+
+  let dueAt: Date | null = null;
+  if (letter) {
+    dueAt = dueAfterHours(rule.delayHours);
+    await db.insert(scheduledSends).values({
+      workspaceId: rule.workspaceId,
+      automationId: rule.id,
+      toAddress: contact.email,
+      subject: letter.subject,
+      body: letter.body,
+      dueAt,
+    });
+  }
+  return {
+    ok: true as const,
+    dueAt: dueAt ? dueAt.toISOString() : null,
+    personId: card?.personId ?? null,
+    cardId: card?.cardId ?? null,
+    cardCreated: card?.cardCreated ?? false,
+  };
 }
 
 export function startSchedule() {
