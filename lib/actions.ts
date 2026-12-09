@@ -23,6 +23,7 @@ import { emailVerificationRequired, isVerified, sendVerification } from "@/lib/e
 import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingInterval } from "@/lib/billing";
 import { deleteWorkspace } from "@/lib/account";
 import { mintApiKey, revokeApiKey } from "@/lib/api/keys";
+import { CONSULT_HIDDEN_COOKIE } from "@/lib/help";
 import { importOrganizations, importPeople, importSource } from "@/lib/import";
 import { BATCH_ROWS, DUPLICATE_MODES, type DuplicateMode, type ImportKind, type ImportSummary } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
@@ -87,6 +88,14 @@ function issuedCookie(maxAge: number, path = "/mcp") {
     path,
     maxAge,
   };
+}
+
+/** Hides the setup-call line on Home for this browser. It does not come back. */
+export async function hideConsult() {
+  await requireWorkspace();
+  const jar = await cookies();
+  jar.set(CONSULT_HIDDEN_COOKIE, "1", issuedCookie(60 * 60 * 24 * 365, "/"));
+  revalidatePath("/counter");
 }
 
 /** A new webhook token is stored only as a hash, so it rides a two-minute cookie to be shown once. */

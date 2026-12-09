@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/lib/db";
 import {
@@ -624,4 +624,13 @@ export function activityKicker(kind: ActivityKind) {
   if (kind === "note") return "Note";
   if (kind === "stage_change") return "Stage";
   return "Opened";
+}
+
+/** Cards and people added since the book opened. The sample book is backdated, so it does not count. */
+export async function countAddedSince(workspaceId: string, since: Date) {
+  const [[added], [joined]] = await Promise.all([
+    db.select({ count: sql<number>`count(*)::int` }).from(cards).where(and(eq(cards.workspaceId, workspaceId), gt(cards.createdAt, since))),
+    db.select({ count: sql<number>`count(*)::int` }).from(people).where(and(eq(people.workspaceId, workspaceId), gt(people.createdAt, since))),
+  ]);
+  return (added?.count ?? 0) + (joined?.count ?? 0);
 }

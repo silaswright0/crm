@@ -19,7 +19,7 @@ const jumps = [
   { href: "/settings", label: "Settings" },
 ];
 
-export function CommandPalette({ showPreview = false }: { showPreview?: boolean }) {
+export function CommandPalette({ showPreview = false, consultUrl = null }: { showPreview?: boolean; consultUrl?: string | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -102,6 +102,8 @@ export function CommandPalette({ showPreview = false }: { showPreview?: boolean 
     router.push(href);
   }
 
+  const term = query.trim().toLowerCase();
+  const showConsult = Boolean(consultUrl) && term.length > 0 && "book a free setup call · help · consultation · onboarding".includes(term);
   const shownJumps = (showPreview ? [...jumps, { href: "/preview", label: "Preview" }] : jumps).filter((jump) =>
     jump.label.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -148,6 +150,17 @@ export function CommandPalette({ showPreview = false }: { showPreview?: boolean 
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {showConsult && consultUrl ? (
+                <a
+                  href={consultUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setOpen(false)}
+                  className="block px-1 py-2 text-sm hover:text-lacquer"
+                >
+                  Book a free setup call <span className="text-muted">· opens your booking page</span>
+                </a>
               ) : null}
               {searchFailed ? <p className="mt-2 text-sm text-muted">The book did not answer.</p> : null}
               {hits.length > 0 ? (

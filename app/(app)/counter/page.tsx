@@ -1,16 +1,34 @@
 import Link from "next/link";
-import { getCounter } from "@/lib/db/queries";
+import { cookies } from "next/headers";
+import { hideConsult } from "@/lib/actions";
+import { countAddedSince, getCounter } from "@/lib/db/queries";
+import { CONSULT_HIDDEN_COOKIE, bookIsNew, helpLinks } from "@/lib/help";
 import { money } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
 import { PageHeader, QuietMark } from "@/components/ui";
 
 export default async function CounterPage() {
   const { workspace } = await requireWorkspace();
-  const counter = await getCounter(workspace.id);
+  const [counter, added, jar] = await Promise.all([getCounter(workspace.id), countAddedSince(workspace.id, workspace.createdAt), cookies()]);
+  const { consultUrl } = helpLinks();
+  const offerCall = Boolean(consultUrl) && !jar.has(CONSULT_HIDDEN_COOKIE) && bookIsNew(workspace.createdAt, added);
 
   return (
     <div>
       <PageHeader title="Home" lede={`${counter.months.current} beside ${counter.months.previous}, and the deals that have gone quiet.`} />
+      {offerCall && consultUrl ? (
+        <form action={hideConsult} className="-mt-3 mb-6 flex max-w-3xl items-start gap-3 text-sm text-muted">
+          <p className="leading-6">
+            New here? We&apos;ll set up your boards and import your contacts with you on a free 20-minute call.{" "}
+            <a href={consultUrl} target="_blank" rel="noopener noreferrer" className="text-ink underline underline-offset-2 hover:text-lacquer">
+              Book a time
+            </a>
+          </p>
+          <button type="submit" aria-label="Hide this" className="leading-6 hover:text-ink">
+            ×
+          </button>
+        </form>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <MonthCompare
           href="/sales"

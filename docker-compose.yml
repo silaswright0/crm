@@ -41,6 +41,7 @@ services:
       APP_URL: ${APP_URL:-http://localhost:3000}
       LEGAL_NAME: ${LEGAL_NAME:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      CONSULT_URL: ${CONSULT_URL:-}
       LEGAL_JURISDICTION: ${LEGAL_JURISDICTION:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

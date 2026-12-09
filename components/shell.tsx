@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { logout } from "@/lib/actions";
 import type { Plan } from "@/lib/types";
 import { CommandPalette } from "@/components/command-palette";
+import { HelpMenu, type HelpLinks } from "@/components/help-menu";
 
 const book = [
   { href: "/counter", label: "Home" },
@@ -69,12 +70,14 @@ export function Shell({
   plan,
   userName,
   showPreview = false,
+  help,
   children,
 }: {
   workspaceName: string;
   plan: Plan;
   userName: string;
   showPreview?: boolean;
+  help: HelpLinks;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -96,10 +99,11 @@ export function Shell({
           </Link>
           <p className="max-w-40 truncate font-mono text-[11px] text-muted">{workspaceName}</p>
           <div className="order-3 w-full sm:order-none sm:ml-auto sm:w-72">
-            <CommandPalette showPreview={showPreview} />
+            <CommandPalette showPreview={showPreview} consultUrl={help.consultUrl} />
           </div>
           <div className="ml-auto flex items-center gap-4 sm:ml-0">
             <p className="hidden max-w-40 truncate text-sm leading-none sm:block">{userName}</p>
+            <HelpMenu {...help} />
             <form action={logout} className="flex items-center">
               <button type="submit" className="p-0 text-sm leading-none text-muted hover:text-ink">
                 Sign out
