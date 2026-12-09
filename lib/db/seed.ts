@@ -16,7 +16,11 @@ import type { ActivityKind } from "@/lib/types";
 
 type SeedDb = Pick<Database, "insert" | "select">;
 
-export async function seedWorkspace(database: SeedDb, workspaceId: string) {
+/** Opens a book's Sales and Onboarding boards and their stages. With `sample`, also fills them with
+ * a made-up studio (organizations, people, deals, notes), backdated so the boards look lived in. Real
+ * signups get the empty boards only: the sample's addresses could belong to real businesses, and
+ * nothing marks the records as sample, so they could not be cleared. */
+export async function seedWorkspace(database: SeedDb, workspaceId: string, { sample = true }: { sample?: boolean } = {}) {
   const existing = await database
     .select({ id: pipelines.id })
     .from(pipelines)
@@ -47,6 +51,7 @@ export async function seedWorkspace(database: SeedDb, workspaceId: string) {
       stageIds.set(`${pipeline.kind}:${stage.name}`, row.id);
     }
   }
+  if (!sample) return;
 
   const org = async (
     name: string,

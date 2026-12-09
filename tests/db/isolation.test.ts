@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { cards, people, pipelines, stages, users, workspaces } from "@/lib/db/schema";
+import { cards, organizations, people, pipelines, stages, users, workspaces } from "@/lib/db/schema";
 import { seedWorkspace } from "@/lib/db/seed";
 import * as book from "@/lib/book";
 import { deleteWorkspace } from "@/lib/account";
@@ -95,5 +95,20 @@ describe("workspace isolation and plans", { skip }, () => {
     assert.equal((await db.select({ id: cards.id }).from(cards).where(eq(cards.workspaceId, doomed.id))).length, 0);
     assert.equal((await db.select({ id: people.id }).from(people).where(eq(people.workspaceId, doomed.id))).length, 0);
     assert.equal((await db.select({ id: users.id }).from(users).where(eq(users.workspaceId, doomed.id))).length, 0);
+  });
+
+  test("a real signup's book has both boards and their stages, but no sample records", async () => {
+    const [workspace] = await db.insert(workspaces).values({ name: "Isolation Empty" }).returning({ id: workspaces.id });
+    try {
+      await seedWorkspace(db, workspace.id, { sample: false });
+      const boards = await db.select({ kind: pipelines.kind }).from(pipelines).where(eq(pipelines.workspaceId, workspace.id));
+      assert.deepEqual(boards.map((board) => board.kind).sort(), ["onboarding", "sales"]);
+      assert.ok((await db.select({ id: stages.id }).from(stages).where(eq(stages.workspaceId, workspace.id))).length > 0);
+      for (const table of [cards, people, organizations]) {
+        assert.equal((await db.select({ id: table.id }).from(table).where(eq(table.workspaceId, workspace.id))).length, 0);
+      }
+    } finally {
+      await deleteWorkspace(workspace.id);
+    }
   });
 });

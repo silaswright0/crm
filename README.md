@@ -10,7 +10,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 - Sales and Onboarding boards with movable, renamable columns, plus a list view
 - People, organizations, cards, notes, next steps, and checklists, with search across them
-- A sample studio in every new book, so the boards are not empty
+- New books start with empty Sales and Onboarding boards; local development books get a sample studio to click around in
 
 **Pro** ($7.99 CAD / month or $79.99 CAD / year, through Stripe)
 
@@ -21,7 +21,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 
 **Accounts**
 
-- Email and password sign-in, with email verification at sign-up and password reset by email
+- Email and password sign-in, with password reset by email
 - Settings: change password, download all workspace data as JSON, delete the account
 - Privacy policy and terms at `/privacy` and `/terms`, filled in from `LEGAL_NAME`, `CONTACT_EMAIL`, and `LEGAL_JURISDICTION`
 - Settings opens Stripe Checkout to start Pro and Stripe's billing portal to change or cancel it

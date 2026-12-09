@@ -37,6 +37,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+  /** Unused since email verification was removed; kept for rollbacks. */
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   workspaceId: uuid("workspace_id")
     .notNull()
@@ -273,15 +274,8 @@ export const scheduledMoves = pgTable("scheduled_moves", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const emailVerifications = pgTable("email_verifications", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  tokenHash: text("token_hash").notNull().unique(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+// email_verifications (migration 0014) is no longer used. The table stays so an older image can still
+// start after a rollback; drop it in a later migration.
 
 export const apiKeys = pgTable("api_keys", {
   id: uuid("id").primaryKey().defaultRandom(),

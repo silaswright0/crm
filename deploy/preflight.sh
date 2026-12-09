@@ -66,7 +66,7 @@ probe() { timeout 6 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null; }
 smtp_host=$(get SMTP_HOST)
 smtp_port=$(get SMTP_PORT)
 if [[ -z "$smtp_host" || -z "$(get MAIL_FROM)" ]]; then
-  warn "SMTP_HOST / MAIL_FROM empty: password reset is hidden and email verification is skipped"
+  warn "SMTP_HOST / MAIL_FROM empty: password reset is hidden"
 elif probe "$smtp_host" "${smtp_port:-587}"; then
   ok "server mail: $smtp_host:${smtp_port:-587} is reachable"
 else

@@ -17,7 +17,7 @@ import {
 } from "@/lib/db/schema";
 
 /** Everything a book holds, for "Download my data". Secrets stay out: no password hashes, mailbox
- * passwords, Google tokens, MCP or webhook token hashes, or reset and verification links. */
+ * passwords, Google tokens, MCP or webhook token hashes, or reset links. */
 export async function exportWorkspace(workspaceId: string) {
   const [workspace] = await db
     .select({ id: workspaces.id, name: workspaces.name, plan: workspaces.plan, createdAt: workspaces.createdAt })
@@ -36,7 +36,7 @@ export async function exportWorkspace(workspaceId: string) {
   const [members, pipelineRows, stageRows, cardRows, peopleRows, organizationRows, activityRows, actionRows, messageRows, ruleRows, checklistRows] =
     await Promise.all([
       db
-        .select({ name: users.name, email: users.email, createdAt: users.createdAt, emailVerifiedAt: users.emailVerifiedAt })
+        .select({ name: users.name, email: users.email, createdAt: users.createdAt })
         .from(users)
         .where(eq(users.workspaceId, workspaceId)),
       db.select().from(pipelines).where(eq(pipelines.workspaceId, workspaceId)),

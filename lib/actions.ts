@@ -19,7 +19,6 @@ import { isRecordId } from "@/lib/ids";
 import { allow, allowClient } from "@/lib/rate-limit";
 import { completeReset, passwordProblem, requestReset } from "@/lib/password-reset";
 import { passwordResetAvailable } from "@/lib/system-mail";
-import { emailVerificationRequired, isVerified, sendVerification } from "@/lib/email-verification";
 import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingInterval } from "@/lib/billing";
 import { deleteWorkspace } from "@/lib/account";
 import { mintApiKey, revokeApiKey } from "@/lib/api/keys";
@@ -121,42 +120,30 @@ export async function signup(formData: FormData) {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
   if (existing) redirect("/?mode=signup&error=unavailable");
 
-  const verify = emailVerificationRequired();
-  let created: { id: string } | undefined;
   try {
-    created = await db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       const [workspace] = await tx
         .insert(workspaces)
         .values({ name: workspaceName })
         .returning({ id: workspaces.id });
       if (!workspace) throw new Error("Could not open a workspace.");
 
-      const [user] = await tx
+      await tx
         .insert(users)
         .values({
           name,
           email,
           passwordHash: await bcrypt.hash(password, 10),
           workspaceId: workspace.id,
-          emailVerifiedAt: verify ? null : new Date(),
-        })
-        .returning({ id: users.id });
-      await seedWorkspace(tx, workspace.id);
-      return user;
+        });
+      // The sample studio is for local development; real books start with empty boards.
+      await seedWorkspace(tx, workspace.id, { sample: planSwitchAllowed() });
     });
   } catch (error) {
     if (isUniqueViolation(error)) redirect("/?mode=signup&error=unavailable");
     throw error;
   }
 
-  if (verify && created) {
-    try {
-      await sendVerification({ id: created.id, name, email });
-    } catch (error) {
-      // The account is open either way; the banner offers to send the link again.
-      console.error("verification email failed", error instanceof Error ? error.message : "unknown");
-    }
-  }
   await enter(email, password, "/?error=opened");
 }
 
@@ -200,14 +187,6 @@ export async function completePasswordReset(formData: FormData) {
   const result = await completeReset(token, password);
   if (!result.ok) redirect(result.code === "link" ? "/reset?error=link" : `/reset/${token}?error=${result.code}`);
   redirect("/?notice=reset");
-}
-
-export async function resendVerification() {
-  const { user } = await requireWorkspace();
-  if (isVerified(user)) redirect("/counter");
-  if (!allow(`verify-resend:${user.id}`, 3, HOUR_MS)) redirect("/counter?verify=slow");
-  const outcome = await sendVerification(user);
-  redirect(outcome === "failed" ? "/counter?verify=failed" : outcome === "logged" ? "/counter?verify=logged" : "/counter?verify=sent");
 }
 
 export async function changePassword(formData: FormData) {
@@ -684,7 +663,6 @@ export async function renameWorkspace(formData: FormData) {
 export async function startCheckout(interval: BillingInterval): Promise<{ clientSecret: string } | { error: string }> {
   const { workspace, user } = await requireWorkspace();
   if (!billingConfigured()) return { error: "Billing is not set up on this server yet." };
-  if (!isVerified(user)) return { error: "Confirm your email first: use the link we sent, or send a new one from the banner at the top." };
   if (interval !== "month" && interval !== "year") return { error: "Choose monthly or yearly." };
   if (workspace.plan === "pro") return { error: "This book is already on Pro." };
   if (!allow(`checkout:${workspace.id}`, 10, HOUR_MS)) return { error: "Wait a few minutes, then try again." };

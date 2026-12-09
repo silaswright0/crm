@@ -18,13 +18,13 @@ if [[ ! "$domain" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
   exit 1
 fi
 
-# Account emails (password reset, email verification) can go out through a mailbox you already have,
+# Account emails (password reset) can go out through a mailbox you already have,
 # signed in with an app password: the same way books connect theirs on the Mail page. Free, and no
 # mail service to sign up for. Switch to a transactional provider later by editing the SMTP_* lines.
 email_like='^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
 smtp_host=""; smtp_port=587; smtp_user=""; smtp_pass=""; mail_from=""
 echo
-echo "Account emails (password reset, verification) can be sent from your own mailbox:"
+echo "Password reset emails can be sent from your own mailbox:"
 echo "  1) Gmail    2) iCloud Mail    3) another provider (SMTP)    4) skip, I'll set it later"
 read -r -p "Choose 1-4 [4]: " mail_choice
 case "${mail_choice:-4}" in
@@ -79,7 +79,7 @@ LEGAL_NAME=
 CONTACT_EMAIL=
 LEGAL_JURISDICTION=
 
-# Server mail for password reset and email verification: your own mailbox with an app password, or a
+# Server mail for password reset: your own mailbox with an app password, or a
 # transactional provider. 587 works on Vultr; most providers also accept 2525 if a host blocks 587.
 # The password is in single quotes so Compose does not treat characters such as \$ in it as variables.
 SMTP_HOST=${smtp_host}

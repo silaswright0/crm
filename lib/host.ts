@@ -18,7 +18,7 @@ export function productionWarnings(env: Record<string, string | undefined> = pro
   if (env.NODE_ENV !== "production") return [];
   const warnings: string[] = [];
   if (!env.SMTP_HOST?.trim() || !env.MAIL_FROM?.trim()) {
-    warnings.push("SMTP_HOST and MAIL_FROM are not set: password reset is hidden and new accounts are not asked to verify their email.");
+    warnings.push("SMTP_HOST and MAIL_FROM are not set: password reset is hidden.");
   } else if ((env.SMTP_PORT ?? "").trim() === "25") {
     warnings.push("SMTP_PORT is 25, which most hosts (Vultr included) block. Use your provider's submission port: 587, or 2525.");
   }
