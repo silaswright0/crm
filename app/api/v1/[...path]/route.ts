@@ -14,3 +14,5 @@ export const GET = handle;
 export const POST = handle;
 export const PATCH = handle;
 export const DELETE = handle;
+// No route takes PUT; answering it here gives a JSON 405 with an Allow header instead of Next's bare one.
+export const PUT = handle;
