@@ -3,7 +3,8 @@
 // same normalization again on what the page sends, so nothing from the browser is trusted.
 import { isEmail, organizationDomain } from "@/lib/format";
 
-export type ImportKind = "people" | "organizations";
+/** "all" is the one import page: each row can hold a person, an organization, and a deal. */
+export type ImportKind = "people" | "organizations" | "all";
 
 export type FieldKey =
   | "name"
@@ -15,7 +16,16 @@ export type FieldKey =
   | "organization"
   | "organizationDomain"
   | "domain"
-  | "industry";
+  | "industry"
+  | "dealTitle"
+  | "dealValue"
+  | "board"
+  | "stage"
+  | "status"
+  | "nextStep"
+  | "nextStepDue"
+  | "createdDate"
+  | "lastActivity";
 
 /** What a column becomes: a field, a line in the record's note, or nothing. */
 export type ColumnTarget = FieldKey | "note" | "skip";
@@ -43,6 +53,8 @@ export const LIMITS = {
   title: 200,
   organization: 200,
   industry: 100,
+  dealTitle: 200,
+  nextStep: 500,
   note: 4000,
   noteValue: 1000,
   source: 120,
@@ -54,7 +66,7 @@ const PEOPLE_FIELDS: FieldInfo[] = [
     label: "Name",
     stores: "Full name. Required, or give first and last name, or an email.",
     example: "Jane Doe",
-    names: ["name", "fullname", "contactname", "displayname", "contact", "person", "personname", "clientname", "customername", "client", "customer", "formattedname"],
+    names: ["name", "fullname", "contactname", "displayname", "contact", "person", "personname", "clientname", "customername", "client", "customer", "formattedname", "dealcontactperson", "contactperson", "associatedcontact", "primarycontact", "contactfullname"],
   },
   {
     key: "firstName",
@@ -96,7 +108,7 @@ const PEOPLE_FIELDS: FieldInfo[] = [
     label: "Organization",
     stores: "Company name. Matched to an organization on the book, or added.",
     example: "Acme Bakery",
-    names: ["organization", "organisation", "company", "companyname", "organizationname", "organisationname", "account", "accountname", "business", "businessname", "employer", "org", "organization1name", "personorganization", "organizationnamename"],
+    names: ["organization", "organisation", "company", "companyname", "organizationname", "organisationname", "account", "accountname", "business", "businessname", "employer", "org", "organization1name", "personorganization", "organizationnamename", "dealorganization", "associatedcompany", "clientcompany"],
   },
   {
     key: "organizationDomain",
@@ -131,8 +143,89 @@ const ORGANIZATION_FIELDS: FieldInfo[] = [
   },
 ];
 
+const DEAL_FIELDS: FieldInfo[] = [
+  {
+    key: "dealTitle",
+    label: "Deal",
+    stores: "The deal's name. With none, the deal is named after its organization.",
+    example: "Spring catering",
+    names: ["deal", "dealname", "dealtitle", "opportunity", "opportunityname", "opportunitytitle", "dealdealtitle", "cardtitle", "card"],
+  },
+  {
+    key: "dealValue",
+    label: "Value",
+    stores: "Sales deals only. \"$1,200\" or \"1200.50\"; currencies are not converted.",
+    example: "1200",
+    names: ["value", "dealvalue", "amount", "dealamount", "opportunityamount", "dealsize", "expectedrevenue", "revenue", "price", "worth", "dealworth", "amountinhomecurrency"],
+  },
+  {
+    key: "board",
+    label: "Board",
+    stores: "Sales or Onboarding. With none, the board you pick below.",
+    example: "Sales",
+    names: ["board", "pipeline", "dealpipeline", "pipelinename", "opportunitypipeline"],
+  },
+  {
+    key: "stage",
+    label: "Stage",
+    stores: "Matched to your stages in the next step.",
+    example: "Proposal",
+    names: ["stage", "dealstage", "opportunitystage", "stagename", "pipelinestage", "salesstage"],
+  },
+  {
+    key: "status",
+    label: "Won or lost",
+    stores: "Open, won, or lost. Won and lost deals go to the Won and Lost stages.",
+    example: "Won",
+    names: ["dealstatus", "opportunitystatus", "wonlost", "outcome"],
+  },
+  {
+    key: "nextStep",
+    label: "Next step",
+    stores: "Becomes the deal's next action.",
+    example: "Send the quote",
+    names: ["nextstep", "nextsteps", "nextaction", "nextactivity", "nextactivitysubject", "dealnextactivitysubject", "followup", "todo"],
+  },
+  {
+    key: "nextStepDue",
+    label: "Next step due",
+    stores: "When the next action is due. With none, today.",
+    example: "2026-12-15",
+    names: ["nextstepdue", "nextstepdate", "nextactiondue", "nextactiondate", "nextactivitydate", "dealnextactivitydate", "followupdate", "duedate", "due", "dueon"],
+  },
+  {
+    key: "createdDate",
+    label: "Created",
+    stores: "When the deal started.",
+    example: "2026-09-01",
+    names: ["created", "createddate", "createdon", "createdtime", "createdate", "dealcreated", "dealdealcreated", "dealcreatedon", "addtime", "dealaddtime", "opened", "dateadded"],
+  },
+  {
+    key: "lastActivity",
+    label: "Last activity",
+    stores: "When the deal last moved. Deals with nothing for 7 days show as quiet.",
+    example: "2026-11-20",
+    names: ["lastactivity", "lastactivitydate", "deallastactivitydate", "lastcontacted", "lastcontact", "lastcontactdate", "updatetime", "dealupdatetime", "lastmodified", "lastmodifieddate", "lastupdated", "updated", "updatedon", "lastengagementdate"],
+  },
+];
+
+const ALL_FIELDS: FieldInfo[] = [
+  ...PEOPLE_FIELDS,
+  {
+    key: "industry",
+    label: "Industry",
+    stores: "The organization's industry. Free text.",
+    example: "Food and drink",
+    names: ["industry", "sector", "vertical", "companyindustry", "organizationindustry", "businesstype"],
+  },
+  ...DEAL_FIELDS,
+];
+
+/** Fields that put a deal on a row. Board, status, dates, and a next step alone do not. */
+export const DEAL_KEYS: FieldKey[] = ["dealTitle", "dealValue", "stage"];
+
 export function fieldsFor(kind: ImportKind) {
-  return kind === "people" ? PEOPLE_FIELDS : ORGANIZATION_FIELDS;
+  return kind === "people" ? PEOPLE_FIELDS : kind === "organizations" ? ORGANIZATION_FIELDS : ALL_FIELDS;
 }
 
 export function normalizeHeader(value: string) {
@@ -157,6 +250,25 @@ const LOOSE: Record<ImportKind, Loose[]> = {
     { field: "organization", test: (h) => /compan|organi[sz]ation|employer/.test(h) && !/size|type|id$|address|industry|count/.test(h) },
     { field: "name", test: (h) => h.endsWith("fullname") || h.endsWith("contactname") },
   ],
+  all: [
+    { field: "email", test: (h) => h.includes("email") || h.endsWith("mail") },
+    { field: "phone", test: (h) => /phone|mobile|cell/.test(h) },
+    { field: "nextStepDue", test: (h) => /next(step|action|activity)(date|due)|duedate/.test(h) },
+    { field: "lastActivity", test: (h) => /lastactivity|lastcontact|lastmodified|updatetime|lastupdated/.test(h) },
+    { field: "createdDate", test: (h) => /(created|addtime|createdate)/.test(h) && !/by|user|owner/.test(h) },
+    { field: "dealTitle", test: (h) => /deal(name|title)|opportunity(name|title)/.test(h) },
+    { field: "dealValue", test: (h) => /amount|dealvalue|revenue/.test(h) && !/probab|weighted|currency/.test(h) },
+    { field: "stage", test: (h) => h.endsWith("stage") && !/lifecycle|lead|probab/.test(h) },
+    { field: "board", test: (h) => h.endsWith("pipeline") },
+    { field: "nextStep", test: (h) => /nextstep|nextaction/.test(h) },
+    { field: "firstName", test: (h) => h.includes("firstname") || h.includes("givenname") },
+    { field: "lastName", test: (h) => /lastname|surname|familyname/.test(h) },
+    { field: "organizationDomain", test: (h) => /website|homepage|domain/.test(h) },
+    { field: "industry", test: (h) => /industry|sector/.test(h) },
+    { field: "title", test: (h) => h.includes("jobtitle") || h.includes("position") },
+    { field: "organization", test: (h) => /compan|organi[sz]ation|employer|account/.test(h) && !/size|type|id$|ids$|address|industry|count|owner|phone|website|domain/.test(h) },
+    { field: "name", test: (h) => h.endsWith("fullname") || h.endsWith("contactname") || h.endsWith("contactperson") },
+  ],
   organizations: [
     { field: "domain", test: (h) => /website|homepage|domain/.test(h) },
     { field: "industry", test: (h) => /industry|sector/.test(h) },
@@ -164,6 +276,7 @@ const LOOSE: Record<ImportKind, Loose[]> = {
   ],
 };
 
+const STATUS_WORDS = /^(open|won|lost|closedwon|closedlost|win|dead)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE = /^[+()\d\s./-]{7,}(\s*(x|ext\.?)\s*\d+)?$/i;
 const BOOKKEEPING = new Set(["id", "workspaceid", "organizationid", "personid", "createdat", "updatedat", "uuid", "recordid"]);
@@ -236,12 +349,15 @@ export function guessTargets(kind: ImportKind, headers: string[], samples: strin
     });
   }
 
-  const site: FieldKey = kind === "people" ? "organizationDomain" : "domain";
+  const site: FieldKey = kind === "organizations" ? "domain" : "organizationDomain";
   columnValues.forEach((values, index) => {
     if (targets[index] !== "note") return;
-    if (kind === "people" && share(values, isEmail) >= 0.8) assign(index, "email");
-    else if (kind === "people" && share(values, looksLikePhone) >= 0.8) assign(index, "phone");
+    if (kind !== "organizations" && share(values, isEmail) >= 0.8) assign(index, "email");
+    else if (kind !== "organizations" && share(values, looksLikePhone) >= 0.8) assign(index, "phone");
     else if (share(values, looksLikeSite) >= 0.8) assign(index, site);
+    else if (kind === "all" && normalized[index].includes("status") && share(values, (value) => STATUS_WORDS.test(normalizeHeader(value))) >= 0.8) {
+      assign(index, "status");
+    }
   });
 
   // A file of bare names with no header names: the first text column is the name.
@@ -252,6 +368,14 @@ export function guessTargets(kind: ImportKind, headers: string[], samples: strin
         share(values, (value) => !value.includes("@") && /[a-z]/i.test(value) && value.length <= LIMITS.name) >= 0.8,
     );
     if (index !== -1) assign(index, "name");
+  }
+
+  // On the one import page, a file with no sign of people ("Name, Website, Industry") is a list of
+  // organizations: its name column names the organization.
+  if (kind === "all" && !taken.has("organization")) {
+    const personal: FieldKey[] = ["email", "phone", "firstName", "lastName", "title"];
+    const named = targets.indexOf("name");
+    if (named !== -1 && !personal.some((field) => taken.has(field))) targets[named] = "organization";
   }
   return targets;
 }
@@ -408,21 +532,56 @@ export const DUPLICATE_LABELS: Record<DuplicateMode, string> = {
 };
 
 export function templateCsv(kind: ImportKind) {
-  return kind === "people"
-    ? "Name,Email,Phone,Title,Organization,Website,Notes\r\nJane Doe,jane@acmebakery.ca,+1 416 555 0100,Owner,Acme Bakery,acmebakery.ca,Met at the spring market\r\n"
-    : "Name,Website,Industry,Notes\r\nAcme Bakery,acmebakery.ca,Food and drink,Two locations downtown\r\n";
+  if (kind === "people") {
+    return "Name,Email,Phone,Title,Organization,Website,Notes\r\nJane Doe,jane@acmebakery.ca,+1 416 555 0100,Owner,Acme Bakery,acmebakery.ca,Met at the spring market\r\n";
+  }
+  if (kind === "organizations") return "Name,Website,Industry,Notes\r\nAcme Bakery,acmebakery.ca,Food and drink,Two locations downtown\r\n";
+  return (
+    "Name,Email,Phone,Organization,Website,Deal,Value,Board,Stage,Next step,Next step due,Notes\r\n" +
+    "Jane Doe,jane@acmebakery.ca,+1 416 555 0100,Acme Bakery,acmebakery.ca,Spring catering,1200,Sales,Proposal,Send the quote,2026-12-15,Met at the spring market\r\n" +
+    "Sam Lee,sam@northpine.ca,,North Pine Studio,northpine.ca,,,Onboarding,Setup,,,\r\n" +
+    "Priya Shah,priya@example.com,,,,,,,,,,No deal yet\r\n"
+  );
 }
 
-export type ImportSummary = {
-  created: number;
-  updated: number;
-  unchanged: number;
-  skipped: number;
+type Counts = { created: number; updated: number; unchanged: number; skipped: number };
+
+/** What one import from the one import page did, by kind of record. */
+export type BookSummary = {
+  people: Counts;
+  organizations: Counts;
+  deals: Counts;
+  nextActions: number;
   merged: number;
-  organizationsCreated: number;
   problems: { line: number; reason: string }[];
 };
 
-export function emptySummary(): ImportSummary {
-  return { created: 0, updated: 0, unchanged: 0, skipped: 0, merged: 0, organizationsCreated: 0, problems: [] };
+export function emptyBookSummary(): BookSummary {
+  const counts = () => ({ created: 0, updated: 0, unchanged: 0, skipped: 0 });
+  return { people: counts(), organizations: counts(), deals: counts(), nextActions: 0, merged: 0, problems: [] };
+}
+
+export function addBookSummaries(total: BookSummary, part: BookSummary): BookSummary {
+  const add = (a: Counts, b: Counts) => ({ created: a.created + b.created, updated: a.updated + b.updated, unchanged: a.unchanged + b.unchanged, skipped: a.skipped + b.skipped });
+  return {
+    people: add(total.people, part.people),
+    organizations: add(total.organizations, part.organizations),
+    deals: add(total.deals, part.deals),
+    nextActions: total.nextActions + part.nextActions,
+    merged: total.merged + part.merged,
+    problems: [...total.problems, ...part.problems],
+  };
+}
+
+/** A summary stored as JSON, read back safely: anything missing or malformed counts as zero. */
+export function readSummary(value: unknown): BookSummary {
+  const base = emptyBookSummary();
+  if (!value || typeof value !== "object") return base;
+  const record = value as Record<string, unknown>;
+  const num = (input: unknown) => (typeof input === "number" && Number.isFinite(input) ? input : 0);
+  const counts = (input: unknown): Counts => {
+    const inner = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+    return { created: num(inner.created), updated: num(inner.updated), unchanged: num(inner.unchanged), skipped: num(inner.skipped) };
+  };
+  return { ...base, people: counts(record.people), organizations: counts(record.organizations), deals: counts(record.deals), nextActions: num(record.nextActions), merged: num(record.merged) };
 }

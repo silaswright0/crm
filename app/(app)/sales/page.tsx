@@ -3,7 +3,8 @@ import { requireWorkspace } from "@/lib/session";
 import { Board } from "@/components/board";
 import { CardTable } from "@/components/card-table";
 import { ColumnNotice, ColumnShelf } from "@/components/columns";
-import { PageHeader, ViewToggle } from "@/components/ui";
+import Link from "next/link";
+import { PageHeader, ViewToggle, ghostClass } from "@/components/ui";
 
 export default async function SalesPage({
   searchParams,
@@ -18,7 +19,12 @@ export default async function SalesPage({
   return (
     <div>
       <PageHeader title="Sales" lede="Move a card when the conversation moves.">
-        <ViewToggle base="/sales" view={view} />
+        <div className="flex flex-wrap items-center gap-3">
+          <ViewToggle base="/sales" view={view} />
+          <Link href="/import?board=sales" className={ghostClass}>
+            Import
+          </Link>
+        </div>
       </PageHeader>
       <ColumnNotice column={params.column} />
       {view === "list" ? (

@@ -22,7 +22,7 @@ export default async function OrganizationsPage({
       <PageHeader title="Organizations" lede="The shops, studios, and companies those people belong to.">
         <div className="flex flex-wrap items-center gap-3">
           <FilterChips base="/organizations" filter={filter} />
-          <Link href="/organizations/import" className={ghostClass}>
+          <Link href="/import" className={ghostClass}>
             Import
           </Link>
         </div>

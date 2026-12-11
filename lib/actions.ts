@@ -23,8 +23,9 @@ import { billingConfigured, cancelSubscriptionNow, createCheckout, type BillingI
 import { deleteWorkspace } from "@/lib/account";
 import { mintApiKey, revokeApiKey } from "@/lib/api/keys";
 import { CONSULT_HIDDEN_COOKIE } from "@/lib/help";
-import { importOrganizations, importPeople, importSource } from "@/lib/import";
-import { BATCH_ROWS, DUPLICATE_MODES, type DuplicateMode, type ImportKind, type ImportSummary } from "@/lib/import-fields";
+import { importRows, importSource, type DealOptions } from "@/lib/import";
+import { openImport, startImport, undoImport, type UndoSummary } from "@/lib/import-undo";
+import { BATCH_ROWS, DUPLICATE_MODES, type BookSummary, type DuplicateMode } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { tokenHash as hashToken } from "@/lib/tokens";
@@ -244,33 +245,56 @@ export async function createOrganization(formData: FormData) {
   if (text(formData.get("return")) === "record") redirect(`/organizations/${result.data.id}`);
 }
 
-/** One batch of an import from the People or Organizations import page. The page sends at most
- * BATCH_ROWS rows at a time; every row is checked again on the server. */
+/** One batch from the import page. The page sends at most BATCH_ROWS rows at a time; every row is
+ * checked again on the server, and the stage matching is checked against this book's stages. */
 export async function importBatch(input: {
-  kind: ImportKind;
+  importId: string;
   rows: unknown[];
   duplicates: DuplicateMode;
   source: string;
+  deals: { board: string; stageMap: Record<string, unknown> } | null;
   last: boolean;
-}): Promise<ImportSummary | { error: string }> {
+}): Promise<BookSummary | { error: string }> {
   const { workspace } = await requireWorkspace();
-  if (input?.kind !== "people" && input?.kind !== "organizations") return { error: "Choose people or organizations." };
-  if (!Array.isArray(input.rows) || input.rows.length > BATCH_ROWS) return { error: "That batch is too large." };
+  if (!Array.isArray(input?.rows) || input.rows.length > BATCH_ROWS) return { error: "That batch is too large." };
   if (!DUPLICATE_MODES.includes(input.duplicates)) return { error: "Choose what to do with duplicates." };
+  if (!isRecordId(String(input.importId)) || !(await openImport(workspace.id, input.importId))) {
+    return { error: "That import has ended. Start it again from the file." };
+  }
+  let deals: DealOptions | null = null;
+  if (input.deals) {
+    const board = boardKind(String(input.deals.board));
+    if (!board) return { error: "Choose a board for the deals." };
+    const entries = Object.entries(input.deals.stageMap ?? {}).slice(0, 500);
+    const stageMap = Object.fromEntries(entries.filter(([key, id]) => key.length <= 250 && typeof id === "string" && isRecordId(id))) as Record<string, string>;
+    deals = { board, stageMap };
+  }
   // 5,000 rows is 25 batches or more; this leaves room for a few imports in a row.
   if (!allow(`import:${workspace.id}`, 150, HOUR_MS)) return { error: "Too many imports in the last hour. Wait a while, then try again." };
-  const options = { duplicates: input.duplicates, source: importSource(input.source) };
   try {
-    const summary =
-      input.kind === "people"
-        ? await importPeople(workspace.id, input.rows, options)
-        : await importOrganizations(workspace.id, input.rows, options);
+    const summary = await importRows(workspace.id, input.rows, { duplicates: input.duplicates, source: importSource(input.source), deals, importId: input.importId });
     if (input.last) refresh();
     return summary;
   } catch (error) {
     console.error("import failed", error instanceof Error ? error.message : "unknown");
     return { error: "That batch could not be saved. Nothing from it was written; try again." };
   }
+}
+
+/** Opens an import before its first batch, so the whole import can be undone together. */
+export async function beginImport(source: string): Promise<{ importId: string } | { error: string }> {
+  const { workspace } = await requireWorkspace();
+  if (!allow(`import-start:${workspace.id}`, 30, HOUR_MS)) return { error: "Too many imports in the last hour. Wait a while, then try again." };
+  return { importId: await startImport(workspace.id, importSource(source)) };
+}
+
+export async function undoImportAction(importId: string): Promise<{ summary: UndoSummary } | { error: string }> {
+  const { workspace } = await requireWorkspace();
+  if (!isRecordId(String(importId))) return { error: "That import is not on this book." };
+  const result = await undoImport(workspace.id, importId);
+  if (!result.ok) return { error: result.error };
+  refresh();
+  return { summary: result.summary };
 }
 
 export async function updatePerson(formData: FormData) {

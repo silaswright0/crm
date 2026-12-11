@@ -3,7 +3,8 @@ import { requireWorkspace } from "@/lib/session";
 import { Board } from "@/components/board";
 import { CardTable } from "@/components/card-table";
 import { ColumnNotice, ColumnShelf } from "@/components/columns";
-import { PageHeader, ViewToggle } from "@/components/ui";
+import Link from "next/link";
+import { PageHeader, ViewToggle, ghostClass } from "@/components/ui";
 
 export default async function OnboardingPage({
   searchParams,
@@ -18,7 +19,12 @@ export default async function OnboardingPage({
   return (
     <div>
       <PageHeader title="Onboarding" lede="After the yes, the work of getting them steady.">
-        <ViewToggle base="/onboarding" view={view} />
+        <div className="flex flex-wrap items-center gap-3">
+          <ViewToggle base="/onboarding" view={view} />
+          <Link href="/import?board=onboarding" className={ghostClass}>
+            Import
+          </Link>
+        </div>
       </PageHeader>
       <ColumnNotice column={params.column} />
       {view === "list" ? (

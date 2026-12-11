@@ -127,37 +127,55 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     slug: "import",
     group: "Getting started",
-    title: "Importing contacts",
-    summary: "Bring in people or organizations from a spreadsheet, another CRM, or your phone.",
+    title: "Importing contacts and deals",
+    summary: "Bring in people, organizations, and deals from a spreadsheet, another CRM, or your phone.",
     body: () => (
       <>
         <P>
-          Import people from <Ui>People → Import</Ui>, or organizations from <Ui>Organizations → Import</Ui>.
+          Open <Ui>Import</Ui> from People, Organizations, Sales, or Onboarding. One page reads all of them: a row can be a person, an
+          organization, a deal, or all three, and they are linked as the row has them.
         </P>
         <H2>What it reads</H2>
         <P>
-          CSV, Excel (.xlsx), contacts (.vcf, for people), JSON, or rows pasted from a spreadsheet. Up to {MAX_ROWS.toLocaleString()} rows
-          and 5 MB a file. Old Excel files (.xls) need saving as .xlsx or CSV first.
+          CSV, Excel (.xlsx), contacts (.vcf), JSON, or rows pasted from a spreadsheet. Up to {MAX_ROWS.toLocaleString()} rows and 5 MB a
+          file. Old Excel files (.xls) need saving as .xlsx or CSV first. A MusterLog download (Settings → Download my data) brings a whole
+          book across, deals and all.
         </P>
         <H2>How it works</H2>
         <Steps>
-          <li>Drop the file. MusterLog recognizes the column names spreadsheets, Google, Apple, and most CRMs use.</li>
+          <li>Drop the file. Your column headings can be called anything: MusterLog recognizes the ones spreadsheets, Google, Apple, and most CRMs use.</li>
           <li>Check the columns. Point any column somewhere else, keep it as a note, or skip it.</li>
+          <li>If the file has deals, pick the board and check where each stage in the file goes. Won and lost deals go to the Won and Lost stages.</li>
           <li>
-            Choose what happens to <Ui>duplicates</Ui> (the same email for people, the same website for organizations): skip them, fill in
-            only their empty fields, or overwrite them.
+            Choose what happens to <Ui>duplicates</Ui>: skip them, fill in only their empty fields, or overwrite them. People match by email
+            (or name), organizations by website (or name), and deals by name and organization on the same board.
           </li>
           <li>
             Press <Ui>Import</Ui>. Nothing is saved before that.
           </li>
         </Steps>
+        <H2>Deals</H2>
+        <List>
+          <li>A row is a deal when it has a deal name, a value, or a stage. With no deal name, the deal is named after its organization.</li>
+          <li>Every deal needs an organization. With none, MusterLog uses the person&apos;s organization, their work email&apos;s domain, or else their name.</li>
+          <li>Values are read as written (&quot;$1,200&quot;, &quot;1200.50&quot;); currencies are not converted. Onboarding cards have no value.</li>
+          <li>A <Ui>Last activity</Ui> date keeps quiet-deal alerts right: a deal that went quiet in your old CRM shows as quiet here too.</li>
+          <li>A <Ui>Next step</Ui> becomes the card&apos;s next action, due on the <Ui>Next step due</Ui> date or today.</li>
+          <li>Importing never sends letters or starts automations, even when a deal lands in a stage that has them.</li>
+        </List>
+        <H2>Undoing an import</H2>
+        <P>
+          For 24 hours after an import, <Ui>Undo this import</Ui> (on the results, on the Import page, and in Settings) removes the deals,
+          people, and organizations it added, and the notes and next steps it wrote. Anything someone has changed, moved, written to, or
+          noted since is kept. What the import updated on records that were already on the book stays as it is.
+        </P>
         <H2>Getting a file out of another tool</H2>
         <List>
           <li>Google Contacts: Export → Google CSV.</li>
           <li>iPhone or Mac Contacts: select the contacts → Export vCard.</li>
-          <li>Most CRMs: look for Export, or Download as CSV, on the contacts or companies list.</li>
+          <li>Pipedrive, HubSpot, Salesforce: export the deals list (in Salesforce, an opportunities report) to CSV or Excel. People and companies come along in the same file.</li>
+          <li>Most other CRMs: look for Export, or Download as CSV, on the deals, contacts, or companies list.</li>
         </List>
-        <P>Importing deals straight onto the boards is not available yet; add them with Add on the board, or through the API.</P>
       </>
     ),
   },

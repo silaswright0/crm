@@ -288,6 +288,7 @@ function isRecord(value: unknown): value is Record<string, Json> {
 const LIST_KEYS: Record<ImportKind, string[]> = {
   people: ["people", "persons", "contacts", "leads", "customers", "clients"],
   organizations: ["organizations", "organisations", "companies", "accounts", "orgs", "businesses"],
+  all: ["deals", "opportunities", "cards", "people", "persons", "contacts", "leads", "customers", "clients", "organizations", "companies"],
 };
 const GENERIC_KEYS = ["data", "records", "items", "results", "rows", "values"];
 
@@ -344,6 +345,10 @@ export function parseJson(kind: ImportKind, text: string): Sheet {
     }
   }
 
+  if (kind === "all" && isRecord(data) && typeof data.format === "string" && data.format.startsWith("musterlog-export")) {
+    return musterlogBook(data);
+  }
+
   const list = findList(kind, data);
   if (!list) throw new Error("No list of records was found in that JSON.");
 
@@ -362,7 +367,7 @@ export function parseJson(kind: ImportKind, text: string): Sheet {
     const out = new Map<string, string>();
     flatten(item, "", out, 0);
     const organizationId = item.organizationId;
-    if (kind === "people" && typeof organizationId === "string" && organizationNames.has(organizationId) && !out.has("organization")) {
+    if (kind !== "organizations" && typeof organizationId === "string" && organizationNames.has(organizationId) && !out.has("organization")) {
       out.set("organization", organizationNames.get(organizationId) ?? "");
     }
     for (const key of out.keys()) if (!order.includes(key)) order.push(key);
@@ -376,6 +381,59 @@ export function parseJson(kind: ImportKind, text: string): Sheet {
     headerFixed: true,
     format: "JSON",
   };
+}
+
+function records(data: Record<string, Json>, key: string) {
+  const list = data[key];
+  return Array.isArray(list) ? list.filter(isRecord) : [];
+}
+
+function text(value: Json | undefined) {
+  return typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
+}
+
+/** A whole MusterLog book (Settings → Download my data) as rows for the one import page: a row per
+ * card with its person and organization, then people on no card, then organizations with neither. */
+function musterlogBook(data: Record<string, Json>): Sheet {
+  const boards = new Map(records(data, "pipelines").map((row) => [text(row.id), text(row.kind) === "onboarding" ? "Onboarding" : "Sales"]));
+  const stages = new Map(records(data, "stages").map((row) => [text(row.id), { name: text(row.name), board: boards.get(text(row.pipelineId)) ?? "" }]));
+  const organizations = new Map(records(data, "organizations").map((row) => [text(row.id), row]));
+  const people = new Map(records(data, "people").map((row) => [text(row.id), row]));
+  const header = ["Deal", "Value", "Board", "Stage", "Name", "Email", "Phone", "Title", "Organization", "Website", "Industry", "Created", "Last activity"];
+  const usedPeople = new Set<string>();
+  const usedOrganizations = new Set<string>();
+
+  const row = (card: Record<string, Json> | null, person: Record<string, Json> | undefined, organization: Record<string, Json> | undefined) => {
+    if (person) usedPeople.add(text(person.id));
+    if (organization) usedOrganizations.add(text(organization.id));
+    const stage = card ? stages.get(text(card.stageId)) : undefined;
+    const cents = card && typeof card.valueCents === "number" ? card.valueCents : null;
+    return [
+      card ? text(card.title) : "",
+      cents === null ? "" : (cents / 100).toFixed(2),
+      stage?.board ?? "",
+      stage?.name ?? "",
+      person ? text(person.name) : "",
+      person ? text(person.email) : "",
+      person ? text(person.phone) : "",
+      person ? text(person.title) : "",
+      organization ? text(organization.name) : "",
+      organization ? text(organization.domain) : "",
+      organization ? text(organization.industry) : "",
+      card ? text(card.createdAt) : "",
+      card ? text(card.updatedAt) : "",
+    ];
+  };
+
+  const rows = records(data, "cards").map((card) => row(card, people.get(text(card.personId)), organizations.get(text(card.organizationId))));
+  for (const person of people.values()) {
+    if (!usedPeople.has(text(person.id))) rows.push(row(null, person, organizations.get(text(person.organizationId))));
+  }
+  for (const organization of organizations.values()) {
+    if (!usedOrganizations.has(text(organization.id))) rows.push(row(null, undefined, organization));
+  }
+  if (!rows.length) throw new Error("That MusterLog download has nothing in it to import.");
+  return { rows: [header, ...rows], firstRowIsHeader: true, headerFixed: true, format: "MusterLog book" };
 }
 
 /** Picks the reader from the file's name, then its contents. */

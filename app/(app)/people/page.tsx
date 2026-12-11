@@ -23,7 +23,7 @@ export default async function PeoplePage({
       <PageHeader title="People" lede="Everyone on the book, whether or not they have a card.">
         <div className="flex flex-wrap items-center gap-3">
           <FilterChips base="/people" filter={filter} />
-          <Link href="/people/import" className={ghostClass}>
+          <Link href="/import" className={ghostClass}>
             Import
           </Link>
         </div>

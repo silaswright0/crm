@@ -6,6 +6,8 @@ import { helpLinks } from "@/lib/help";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
 import { UpgradeToPro } from "@/components/billing";
+import { RecentImports } from "@/components/import-history";
+import { recentImports } from "@/lib/import-undo";
 import { PendingButton } from "@/components/pending-button";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
@@ -57,6 +59,7 @@ export default async function SettingsPage({
   searchParams: Promise<{ billing?: string; password?: string; delete?: string }>;
 }) {
   const { workspace, user } = await requireWorkspace();
+  const history = await recentImports(workspace.id);
   const help = helpLinks();
   const params = await searchParams;
   const billing = billingConfigured();
@@ -231,6 +234,15 @@ export default async function SettingsPage({
           </div>
         </section>
 
+        {history.length ? (
+          <section>
+            <h2 className="font-sign text-2xl tracking-[-0.03em]">Imports</h2>
+            <p className="mt-1 text-sm text-muted">
+              The last week&apos;s imports. Each can be undone for 24 hours. <Link href="/import" className="underline underline-offset-2 hover:text-ink">Import more</Link>
+            </p>
+            <RecentImports imports={history} bare />
+          </section>
+        ) : null}
         <section>
           <h2 className="font-sign text-2xl tracking-[-0.03em]">Help</h2>
           <p className="mt-3 text-sm">

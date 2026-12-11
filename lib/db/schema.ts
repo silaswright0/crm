@@ -2,6 +2,7 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -45,8 +46,25 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** One import from the import page. Undoable for a day: see lib/import-undo.ts. */
+export const imports = pgTable("imports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  source: text("source").notNull(),
+  summary: jsonb("summary").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  /** When the last batch was written: anything changed after this was changed by someone else. */
+  lastBatchAt: timestamp("last_batch_at", { withTimezone: true }),
+  undoneAt: timestamp("undone_at", { withTimezone: true }),
+  undoSummary: jsonb("undo_summary"),
+});
+
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** The import that added this, while it can still be undone. */
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
   workspaceId: uuid("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -59,6 +77,8 @@ export const organizations = pgTable("organizations", {
 
 export const people = pgTable("people", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** The import that added this, while it can still be undone. */
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
   workspaceId: uuid("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -97,6 +117,8 @@ export const stages = pgTable("stages", {
 
 export const cards = pgTable("cards", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** The import that added this, while it can still be undone. */
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
   workspaceId: uuid("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -127,6 +149,7 @@ export const checklistItems = pgTable("checklist_items", {
 
 export const activities = pgTable("activities", {
   id: uuid("id").primaryKey().defaultRandom(),
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
   workspaceId: uuid("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -142,6 +165,7 @@ export const activities = pgTable("activities", {
 
 export const nextActions = pgTable("next_actions", {
   id: uuid("id").primaryKey().defaultRandom(),
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
   workspaceId: uuid("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
