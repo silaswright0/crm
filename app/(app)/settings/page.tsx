@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { changePassword, deleteAccount, renameWorkspace, setPlan } from "@/lib/actions";
 import { billingConfigured, publishableKey, syncCheckout } from "@/lib/billing";
@@ -230,25 +231,33 @@ export default async function SettingsPage({
           </div>
         </section>
 
-        {help.consultUrl || help.contact ? (
-          <section>
-            <h2 className="font-sign text-2xl tracking-[-0.03em]">Help</h2>
-            <p className="mt-3 text-sm">
-              {help.consultUrl ? (
+        <section>
+          <h2 className="font-sign text-2xl tracking-[-0.03em]">Help</h2>
+          <p className="mt-3 text-sm">
+            <Link href="/help" className="text-lacquer underline underline-offset-2">
+              Help guides
+            </Link>
+            {help.consultUrl ? (
+              <>
+                <span className="text-muted"> · </span>
                 <a href={help.consultUrl} target="_blank" rel="noopener noreferrer" className="text-lacquer underline underline-offset-2">
                   Book a free setup call
                 </a>
-              ) : null}
-              {help.consultUrl && help.contact ? <span className="text-muted"> · </span> : null}
-              {help.contact ? (
+              </>
+            ) : null}
+            {help.contact ? (
+              <>
+                <span className="text-muted"> · </span>
                 <a href={`mailto:${help.contact}`} className="text-lacquer underline underline-offset-2">
                   Email us
                 </a>
-              ) : null}
-            </p>
-            <p className="mt-1 text-sm text-muted">Free on any plan. Twenty minutes to set up your boards, import, or mail.</p>
-          </section>
-        ) : null}
+              </>
+            ) : null}
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            {help.consultUrl ? "The setup call is free on any plan: twenty minutes to set up your boards, import, or mail." : "Short guides to setup, mail, automations, and billing."}
+          </p>
+        </section>
 
         <section className="border-t border-line pt-8">
           <h2 className="font-sign text-2xl tracking-[-0.03em]">Delete account</h2>

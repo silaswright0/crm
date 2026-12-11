@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 
 export type HelpLinks = { consultUrl: string | null; contact: string | null };
 
-/** A quiet "Help" link in the header: the free setup call and an email address, nothing louder. */
+/** A quiet "Help" link in the header: the guides, the free setup call, and an email address. */
 export function HelpMenu({ consultUrl, contact }: HelpLinks) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -27,8 +28,6 @@ export function HelpMenu({ consultUrl, contact }: HelpLinks) {
     };
   }, [open]);
 
-  if (!consultUrl && !contact) return null;
-
   return (
     <div ref={wrapRef} className="relative flex items-center">
       <button
@@ -47,6 +46,10 @@ export function HelpMenu({ consultUrl, contact }: HelpLinks) {
           role="menu"
           className="absolute right-0 top-full z-30 mt-3 w-64 border border-sign bg-paper p-3 shadow-[4px_4px_0_#102033]"
         >
+          <Link role="menuitem" href="/help" onClick={() => setOpen(false)} className="block py-1.5 hover:text-lacquer">
+            <span className="block text-sm">Help guides</span>
+            <span className="block text-xs text-muted">Setup, mail, automations, billing.</span>
+          </Link>
           {consultUrl ? (
             <a
               role="menuitem"

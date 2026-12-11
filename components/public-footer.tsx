@@ -8,6 +8,9 @@ export function PublicFooter() {
     <footer className="mt-auto border-t border-line">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-6 py-5 font-mono text-[11px] text-muted sm:px-10">
         <span>MusterLog</span>
+        <Link href="/help" className="hover:text-ink">
+          Help
+        </Link>
         <Link href="/privacy" className="hover:text-ink">
           Privacy
         </Link>

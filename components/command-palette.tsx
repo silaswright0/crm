@@ -17,6 +17,7 @@ const jumps = [
   { href: "/automations", label: "Automations" },
   { href: "/mcp", label: "MCP" },
   { href: "/settings", label: "Settings" },
+  { href: "/help", label: "Help guides" },
 ];
 
 export function CommandPalette({ showPreview = false, consultUrl = null }: { showPreview?: boolean; consultUrl?: string | null }) {
