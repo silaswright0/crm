@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { mintMcpToken } from "@/lib/actions";
+import { CopyButton } from "@/components/copy-button";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
 import { getMcpToken } from "@/lib/db/queries";
 import { mcpEndpoint, mcpTools } from "@/lib/desk";
@@ -39,7 +40,10 @@ export default async function McpPage() {
       <DeskGate locked={!paid}>
         <section className="border border-line bg-paper-2 p-5">
           <p className="font-mono text-[11px] text-muted">Door</p>
-          <p className="mt-3 break-all font-mono text-sm leading-6">{endpoint}</p>
+          <div className="mt-3 flex items-start justify-between gap-3">
+            <p className="break-all font-mono text-sm leading-6">{endpoint}</p>
+            <CopyButton value={endpoint} />
+          </div>
           <p className="mt-3 max-w-xl text-sm leading-6 text-muted">
             {paid
               ? "Pro owns this door. A call runs as you, and only inside this book. send_mail sends immediately."
@@ -48,7 +52,10 @@ export default async function McpPage() {
           {paid && issued ? (
             <div className="mt-4 border-l-4 border-steady pl-4">
               <p className="text-sm leading-6">Copy this token. It is shown once. Minting again replaces it.</p>
-              <p className="mt-2 break-all font-mono text-sm leading-6">{issued}</p>
+              <div className="mt-2 flex items-start justify-between gap-3">
+                <p className="break-all font-mono text-sm leading-6">{issued}</p>
+                <CopyButton value={issued} label="Copy token" />
+              </div>
               <ForgetIssuedToken />
             </div>
           ) : null}
@@ -65,6 +72,18 @@ export default async function McpPage() {
             </form>
           ) : null}
         </section>
+        <section className="mt-8">
+          <div className="flex items-end justify-between gap-3">
+            <h2 className="font-sign text-2xl tracking-[-0.03em]">Client</h2>
+            <CopyButton value={config} label="Copy config" />
+          </div>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-muted">
+            {issued
+              ? "Paste this into your assistant's MCP settings. It already holds the token above."
+              : "Paste this into your assistant's MCP settings, with your token in place of the placeholder."}
+          </p>
+          <pre className="mt-3 overflow-x-auto bg-sign p-4 font-mono text-sm leading-6 text-paper">{config}</pre>
+        </section>
         {groups.map((group) => (
           <section key={group} className="mt-8">
             <h2 className="font-sign text-2xl tracking-[-0.03em]">{group}</h2>
@@ -80,10 +99,6 @@ export default async function McpPage() {
             </ul>
           </section>
         ))}
-        <section className="mt-8">
-          <h2 className="font-sign text-2xl tracking-[-0.03em]">Client</h2>
-          <pre className="mt-3 overflow-x-auto bg-sign p-4 font-mono text-sm leading-6 text-paper">{config}</pre>
-        </section>
       </DeskGate>
     </div>
   );

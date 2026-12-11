@@ -8,6 +8,7 @@ import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { ActionSection, ActionsForm, CardStagePicker } from "@/components/automation-actions";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
+import { CopyButton } from "@/components/copy-button";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
 export default async function AutomationsPage({
@@ -81,7 +82,10 @@ export default async function AutomationsPage({
                     <p className="break-all font-mono text-[11px] text-muted">{hookEndpoint()}</p>
                     {issued && issued.id === rule.id ? (
                       <>
-                        <p className="break-all font-mono text-[11px]">{`Authorization: Bearer ${issued.token}`}</p>
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="break-all font-mono text-[11px]">{`Authorization: Bearer ${issued.token}`}</p>
+                          <CopyButton value={issued.token} label="Copy token" />
+                        </div>
                         <p className="text-[11px] text-lacquer">Copy this token now. It is not shown again.</p>
                         <ForgetIssuedToken kind="hook" />
                       </>

@@ -6,6 +6,7 @@ import { formatWhen } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
 import { DeskGate } from "@/components/desk";
+import { CopyButton } from "@/components/copy-button";
 import { PageHeader, buttonClass, fieldClass, kickerClass } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +51,10 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
           {paid && issued ? (
             <div className="mt-3 border-l-4 border-steady pl-4">
               <p className="text-sm leading-6">Copy this key now. It is shown once; we only keep a fingerprint of it.</p>
-              <p className="mt-2 break-all font-mono text-sm leading-6">{issued}</p>
+              <div className="mt-2 flex items-start justify-between gap-3">
+                <p className="break-all font-mono text-sm leading-6">{issued}</p>
+                <CopyButton value={issued} label="Copy key" />
+              </div>
               <ForgetIssuedToken kind="api" />
             </div>
           ) : null}
