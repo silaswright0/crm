@@ -42,6 +42,7 @@ export function Board({
 
   return (
     <DndContext
+      id={`board-${kind}`}
       sensors={sensors}
       onDragStart={() => {
         dragged.current = true;
