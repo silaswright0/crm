@@ -103,7 +103,9 @@ export async function listPeople(workspaceId: string) {
       id: people.id,
       name: people.name,
       email: people.email,
+      phone: people.phone,
       title: people.title,
+      organizationId: people.organizationId,
       organizationName: organizations.name,
       updatedAt: people.updatedAt,
     })
@@ -122,7 +124,9 @@ export async function listPeople(workspaceId: string) {
       id: row.id,
       name: row.name,
       email: row.email,
+      phone: row.phone,
       title: row.title,
+      organizationId: row.organizationId,
       organizationName: row.organizationName,
       quiet: isQuietAfter([row.updatedAt, letter]),
       lastTouch: latestStamp(activity, letter),
@@ -158,6 +162,12 @@ export async function listOrganizations(workspaceId: string) {
     .where(and(eq(people.workspaceId, workspaceId), isNotNull(people.organizationId)))
     .groupBy(people.organizationId);
   const peopleCount = new Map(counts.map((row) => [row.organizationId, row.total]));
+  const cardCounts = await db
+    .select({ organizationId: cards.organizationId, total: sql<number>`cast(count(*) as int)` })
+    .from(cards)
+    .where(eq(cards.workspaceId, workspaceId))
+    .groupBy(cards.organizationId);
+  const cardCount = new Map(cardCounts.map((row) => [row.organizationId, row.total]));
 
   return rows.map((row) => ({
     id: row.id,
@@ -165,6 +175,7 @@ export async function listOrganizations(workspaceId: string) {
     domain: row.domain,
     industry: row.industry,
     peopleCount: peopleCount.get(row.id) ?? 0,
+    cardCount: cardCount.get(row.id) ?? 0,
     quiet: isQuietAfter([row.updatedAt, newestLetter(mail, emailsByOrg.get(row.id) ?? [])]),
   }));
 }
@@ -264,6 +275,10 @@ export async function listAutomations(workspaceId: string) {
       cardStageId: automations.cardStageId,
       cardStageName: cardStages.name,
       cardPipelineName: cardPipelines.name,
+      pausedAt: automations.pausedAt,
+      // What the rule queued that has not gone yet: what an edit can update and a removal cancels.
+      waitingLetters: sql<number>`(select count(*)::int from scheduled_sends s where s.automation_id = "automations"."id" and s.sent_at is null and s.abandoned_at is null)`,
+      waitingMoves: sql<number>`(select count(*)::int from scheduled_moves m where m.automation_id = "automations"."id" and m.moved_at is null and m.abandoned_at is null)`,
     })
     .from(automations)
     .leftJoin(stages, eq(automations.stageId, stages.id))

@@ -121,6 +121,29 @@ export const HELP_ARTICLES: HelpArticle[] = [
           <li>Adding a card with a new organization or person name adds them for you.</li>
           <li>Search finds people by name or email, organizations by name or website, and cards by title.</li>
         </List>
+        <H2>Editing</H2>
+        <P>
+          Click any detail on a person&apos;s or organization&apos;s page to change it. Press Enter or click away to save, or Escape to
+          leave it as it was. Two people cannot share an email: if you type one that is already on the book, MusterLog says who has it
+          and offers to merge the two.
+        </P>
+        <P>
+          On the <Ui>People</Ui> and <Ui>Organizations</Ui> lists you can change a person&apos;s title and organization, or an
+          organization&apos;s industry, right in the table. Tick rows to change many at once: set their organization or industry, export
+          them as a CSV the import page reads back, or delete them, up to 500 at a time.
+        </P>
+        <H2>Duplicates</H2>
+        <P>
+          When two records look like the same person (same email or name) or the same organization (same name or website), their pages
+          say so. <Ui>Merge</Ui> moves the cards, notes, next steps and mail onto the record you keep, lets you pick which details to
+          keep where the two differ, and then deletes the other one. A merge cannot be undone.
+        </P>
+        <H2>Deleting</H2>
+        <P>
+          Deleting a person removes their own notes and next steps. Their cards stay, with no contact, and their mail stays in Mail. An
+          organization that still has cards cannot be deleted, because every card needs one: merge it into another organization
+          instead, and its cards move with it.
+        </P>
       </>
     ),
   },
@@ -247,6 +270,19 @@ export const HELP_ARTICLES: HelpArticle[] = [
         <P>If the same person comes in again while they already have an open card on that board, MusterLog adds a note to that card instead of making a second one.</P>
         <H2>Timing</H2>
         <P>Waits are whole days and hours, up to 90 days. Letters that are due go out on the hour. Moving a card away before its wait ends cancels what was waiting for it.</P>
+        <H2>Editing, pausing and removing</H2>
+        <P>
+          Press <Ui>Edit</Ui> on a rule to change its name, stage, letter, waits or what it does. A stage rule stays a stage rule and a
+          webhook rule keeps its address and token. If the rule already has letters or moves waiting, choose whether they take the new
+          wording and stage or go out as they were. Either way, the times they were due to send stay the same.
+        </P>
+        <P>
+          <Ui>Pause</Ui> stops a rule without losing it. While it is paused it queues nothing new, calls to its webhook are refused, and what
+          was already waiting holds until you press <Ui>Resume</Ui>. Anything that came due while it was paused then goes out within the hour.
+        </P>
+        <P>
+          <Ui>Remove</Ui> deletes the rule and cancels everything it still had waiting. It asks first and cannot be undone.
+        </P>
         <H2>Before you start</H2>
         <P>
           Letters need a <Guide slug="mail">connected mailbox</Guide>. Every rule needs at least one thing to do.

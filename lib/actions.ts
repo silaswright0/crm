@@ -228,10 +228,142 @@ export async function createPerson(formData: FormData) {
   const result = await book.createPerson(workspace.id, {
     name: text(formData.get("name")),
     email: text(formData.get("email")),
+    organizationId: text(formData.get("organizationId")) || null,
   });
   if (!result.ok) return;
   refresh();
   if (text(formData.get("return")) === "record") redirect(`/people/${result.data.id}`);
+}
+
+export type FieldResult = { ok: true } | { ok: false; error: string; other?: { id: string; name: string } };
+
+function fieldResult(result: book.BookResult<unknown>): FieldResult {
+  if (result.ok) return { ok: true };
+  return { ok: false, error: result.error, other: result.other };
+}
+
+/** One field of a person, saved as it is edited on the record page. */
+export async function savePersonField(id: string, field: string, value: string): Promise<FieldResult> {
+  const { workspace } = await requireWorkspace();
+  const result = await book.updatePersonField(workspace.id, String(id), String(field), String(value ?? "").slice(0, 500));
+  if (result.ok) refresh();
+  return fieldResult(result);
+}
+
+/** One field of an organization, saved as it is edited on the record page. */
+export async function saveOrganizationField(id: string, field: string, value: string): Promise<FieldResult> {
+  const { workspace } = await requireWorkspace();
+  const result = await book.updateOrganizationField(workspace.id, String(id), String(field), String(value ?? "").slice(0, 500));
+  if (result.ok) refresh();
+  return fieldResult(result);
+}
+
+export async function deletePerson(formData: FormData) {
+  const { workspace } = await requireWorkspace();
+  const result = await book.deletePerson(workspace.id, text(formData.get("id")));
+  if (!result.ok) return;
+  refresh();
+  redirect("/people?notice=deleted");
+}
+
+export async function deleteOrganization(formData: FormData) {
+  const { workspace } = await requireWorkspace();
+  const id = text(formData.get("id"));
+  const result = await book.deleteOrganization(workspace.id, id);
+  if (!result.ok) {
+    if (result.code === "busy" && isRecordId(id)) redirect(`/organizations/${id}?error=busy`);
+    return;
+  }
+  refresh();
+  redirect("/organizations?notice=deleted");
+}
+
+/** The two records a merge form names: the one it started from ("thisId"), the other one, and
+ * which of the two stays ("keepId", one of them). */
+function mergeIds(formData: FormData) {
+  const thisId = text(formData.get("thisId"));
+  const otherId = text(formData.get("otherId"));
+  const keepId = text(formData.get("keepId")) === otherId ? otherId : thisId;
+  return { thisId, otherId, keepId, dropId: keepId === thisId ? otherId : thisId };
+}
+
+export async function mergePeople(formData: FormData) {
+  const { workspace } = await requireWorkspace();
+  const { thisId, otherId, keepId, dropId } = mergeIds(formData);
+  if (!isRecordId(thisId)) redirect("/people");
+  const result = await book.mergePeople(workspace.id, {
+    keepId,
+    dropId,
+    name: text(formData.get("name")),
+    email: text(formData.get("email")),
+    phone: text(formData.get("phone")),
+    title: text(formData.get("title")),
+    organizationId: text(formData.get("organizationId")) || null,
+  });
+  if (!result.ok) redirect(`/people/${thisId}/merge?with=${isRecordId(otherId) ? otherId : ""}&error=${result.code ?? "invalid"}`);
+  refresh();
+  redirect(`/people/${keepId}?notice=merged`);
+}
+
+export async function mergeOrganizations(formData: FormData) {
+  const { workspace } = await requireWorkspace();
+  const { thisId, otherId, keepId, dropId } = mergeIds(formData);
+  if (!isRecordId(thisId)) redirect("/organizations");
+  const result = await book.mergeOrganizations(workspace.id, {
+    keepId,
+    dropId,
+    name: text(formData.get("name")),
+    domain: text(formData.get("domain")),
+    industry: text(formData.get("industry")),
+  });
+  if (!result.ok) redirect(`/organizations/${thisId}/merge?with=${isRecordId(otherId) ? otherId : ""}&error=${result.code ?? "invalid"}`);
+  refresh();
+  redirect(`/organizations/${keepId}?notice=merged`);
+}
+
+export type BulkResult = { ok: true; message: string } | { ok: false; error: string };
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** List actions on People: put the ticked people under an organization (blank: none), or delete them. */
+export async function bulkPeople(input: { ids: string[]; action: "organization" | "delete"; organizationId?: string }): Promise<BulkResult> {
+  const { workspace } = await requireWorkspace();
+  if (input?.action === "organization") {
+    const result = await book.setPeopleOrganization(workspace.id, input.ids, String(input.organizationId ?? "") || null);
+    if (!result.ok) return { ok: false, error: result.error };
+    refresh();
+    return { ok: true, message: `Updated ${plural(result.data.updated, "person", "people")}.` };
+  }
+  if (input?.action === "delete") {
+    const result = await book.deletePeople(workspace.id, input.ids);
+    if (!result.ok) return { ok: false, error: result.error };
+    refresh();
+    return { ok: true, message: `Deleted ${plural(result.data.deleted, "person", "people")}.` };
+  }
+  return { ok: false, error: "Choose what to do." };
+}
+
+/** List actions on Organizations: set the industry on the ticked ones, or delete them. */
+export async function bulkOrganizations(input: { ids: string[]; action: "industry" | "delete"; industry?: string }): Promise<BulkResult> {
+  const { workspace } = await requireWorkspace();
+  if (input?.action === "industry") {
+    const result = await book.setOrganizationsIndustry(workspace.id, input.ids, String(input.industry ?? ""));
+    if (!result.ok) return { ok: false, error: result.error };
+    refresh();
+    return { ok: true, message: `Updated ${plural(result.data.updated, "organization", "organizations")}.` };
+  }
+  if (input?.action === "delete") {
+    const result = await book.deleteOrganizations(workspace.id, input.ids);
+    if (!result.ok) return { ok: false, error: result.error };
+    refresh();
+    const kept = result.data.kept
+      ? ` Kept ${plural(result.data.kept, "organization that still has cards", "organizations that still have cards")}: merge those into another instead.`
+      : "";
+    return { ok: true, message: `Deleted ${plural(result.data.deleted, "organization", "organizations")}.${kept}` };
+  }
+  return { ok: false, error: "Choose what to do." };
 }
 
 export async function createOrganization(formData: FormData) {
@@ -295,34 +427,6 @@ export async function undoImportAction(importId: string): Promise<{ summary: Und
   if (!result.ok) return { error: result.error };
   refresh();
   return { summary: result.summary };
-}
-
-export async function updatePerson(formData: FormData) {
-  const { workspace } = await requireWorkspace();
-  const organizationId = optionalId(formData.get("organizationId"));
-  if (organizationId === undefined) return;
-  const result = await book.updatePerson(workspace.id, {
-    id: text(formData.get("id")),
-    name: text(formData.get("name")),
-    email: text(formData.get("email")),
-    phone: text(formData.get("phone")),
-    title: text(formData.get("title")),
-    organizationId,
-  });
-  if (!result.ok) return;
-  refresh();
-}
-
-export async function updateOrganization(formData: FormData) {
-  const { workspace } = await requireWorkspace();
-  const result = await book.updateOrganization(workspace.id, {
-    id: text(formData.get("id")),
-    name: text(formData.get("name")),
-    domain: text(formData.get("domain")),
-    industry: text(formData.get("industry")),
-  });
-  if (!result.ok) return;
-  refresh();
 }
 
 export async function createCard(formData: FormData) {
@@ -607,9 +711,53 @@ function ticked(formData: FormData, box: string, value: string) {
   return formData.get(box) === "on" ? text(formData.get(value)) : "";
 }
 
-function automationError(code: string | undefined) {
-  if (code === "delay" || code === "move" || code === "actions" || code === "invalid") redirect(`/automations?error=${code}`);
-  if (code === "full") redirect("/automations?error=hooks");
+function automationError(code: string | undefined, page = "/automations") {
+  if (code === "delay" || code === "move" || code === "actions" || code === "invalid" || code === "missing") redirect(`${page}?error=${code}`);
+  if (code === "full") redirect(`${page}?error=hooks`);
+}
+
+/** Saves an edited rule. Its trigger cannot change; "queued" says whether letters and moves it already
+ * queued take the new wording and target or stay as they were. */
+export async function updateAutomation(formData: FormData) {
+  const session = await proWorkspace();
+  if (!session) return;
+  const id = text(formData.get("id"));
+  if (!isRecordId(id)) redirect("/automations");
+  const result = await book.updateAutomation(
+    session.workspace.id,
+    id,
+    {
+      name: text(formData.get("name")),
+      stageId: text(formData.get("stageId")),
+      cardStageId: ticked(formData, "addCard", "cardStageId"),
+      subject: ticked(formData, "sendLetter", "subject"),
+      body: ticked(formData, "sendLetter", "body"),
+      delayDays: ticked(formData, "sendLetter", "delayDays"),
+      delayHours: ticked(formData, "sendLetter", "delayHours"),
+      moveToStageId: ticked(formData, "moveCard", "moveToStageId"),
+      moveDelayDays: ticked(formData, "moveCard", "moveDelayDays"),
+      moveDelayHours: ticked(formData, "moveCard", "moveDelayHours"),
+    },
+    text(formData.get("queued")) === "update" ? "update" : "keep",
+  );
+  upgradeIfRefused(result);
+  if (!result.ok) {
+    automationError(result.code, `/automations/${id}`);
+    return;
+  }
+  refresh();
+  redirect("/automations?notice=saved");
+}
+
+export async function setAutomationPaused(formData: FormData) {
+  const session = await proWorkspace();
+  if (!session) return;
+  const result = await book.setAutomationPaused(session.workspace.id, text(formData.get("id")), text(formData.get("paused")) === "1");
+  upgradeIfRefused(result);
+  if (!result.ok) return;
+  refresh();
+  // Drops a "Rule saved." notice left in the address from an earlier edit.
+  redirect("/automations");
 }
 
 export async function createStageAutomation(formData: FormData) {

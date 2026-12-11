@@ -58,6 +58,7 @@ export async function exportWorkspace(workspaceId: string) {
           moveDelayHours: automations.moveDelayHours,
           subject: automations.subject,
           body: automations.body,
+          pausedAt: automations.pausedAt,
           createdAt: automations.createdAt,
         })
         .from(automations)

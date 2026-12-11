@@ -356,6 +356,7 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
       hookUrl: rule.triggerKind === "webhook" ? hookEndpoint() : null,
       // The token itself is only returned by create_webhook_automation; it is stored as a hash.
       tokenEndsWith: rule.webhookTokenHint,
+      paused: rule.pausedAt !== null,
     }));
   },
   async create_stage_automation(workspaceId, args) {

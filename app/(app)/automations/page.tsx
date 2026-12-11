@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { createStageAutomation, createWebhookAutomation, deleteAutomation, rotateWebhookToken } from "@/lib/actions";
+import { createStageAutomation, createWebhookAutomation, rotateWebhookToken, setAutomationPaused } from "@/lib/actions";
 import { listAutomationStages, listAutomations } from "@/lib/db/queries";
 import { hookEndpoint } from "@/lib/desk";
 import { mailDeliveryFor } from "@/lib/mail";
@@ -8,13 +8,15 @@ import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { ActionSection, ActionsForm, CardStagePicker } from "@/components/automation-actions";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
+import { LetterFields, MoveFields, RuleField, StageSelect, waitingPhrase } from "@/components/automation-fields";
+import { RemoveRule } from "@/components/remove-rule";
 import { CopyButton } from "@/components/copy-button";
-import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
+import { PageHeader, buttonClass, ghostClass } from "@/components/ui";
 
 export default async function AutomationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
 }) {
   const { workspace } = await requireWorkspace();
   const params = await searchParams;
@@ -50,6 +52,11 @@ export default async function AutomationsPage({
             </p>
           </div>
         ) : null}
+        {params.notice === "saved" ? (
+          <p role="status" className="mb-6 text-sm">
+            Rule saved.
+          </p>
+        ) : null}
         {params.error === "hooks" ? (
           <p className="mb-6 text-sm text-lacquer">Only 128 webhook automations per org.</p>
         ) : null}
@@ -67,16 +74,30 @@ export default async function AutomationsPage({
         ) : null}
         <ul className="divide-y divide-line border-y border-line">
           {rules.length === 0 ? <li className="py-4 text-sm text-muted">No rules yet.</li> : null}
-          {rules.map((rule) => (
-            <li key={rule.id} className="grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-start">
+          {rules.map((rule) => {
+            const waiting = waitingPhrase(rule.waitingLetters, rule.waitingMoves);
+            const paused = rule.pausedAt !== null;
+            return (
+            <li key={rule.id} className={`grid gap-3 py-4 sm:grid-cols-[1fr_auto] sm:items-start ${paused ? "opacity-70" : ""}`}>
               <div>
-                <p className="font-sign text-2xl leading-none tracking-[-0.03em]">{rule.name}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="font-sign text-2xl leading-none tracking-[-0.03em]">{rule.name}</p>
+                  {paused ? <span className="border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted">Paused</span> : null}
+                </div>
                 <p className="mt-2 text-sm text-muted">{whenRule(rule)}</p>
                 <ul className="mt-2 space-y-0.5 text-sm">
                   {ruleActions(rule).map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>
+                {paused ? (
+                  <p className="mt-2 text-sm text-muted">
+                    Paused: nothing new is queued{rule.triggerKind === "webhook" ? " and calls to the webhook are refused" : ""}.
+                    {waiting ? ` ${waiting} will wait until you resume it.` : ""}
+                  </p>
+                ) : waiting ? (
+                  <p className="mt-2 text-sm text-muted">Waiting to go: {waiting}.</p>
+                ) : null}
                 {rule.triggerKind === "webhook" ? (
                   <div className="mt-2 space-y-1">
                     <p className="break-all font-mono text-[11px] text-muted">{hookEndpoint()}</p>
@@ -98,7 +119,19 @@ export default async function AutomationsPage({
                   </div>
                 ) : null}
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-start gap-2 sm:justify-end">
+                {paid ? (
+                  <Link href={`/automations/${rule.id}`} className={ghostClass}>
+                    Edit
+                  </Link>
+                ) : null}
+                <form action={setAutomationPaused}>
+                  <input type="hidden" name="id" value={rule.id} />
+                  <input type="hidden" name="paused" value={paused ? "0" : "1"} />
+                  <button type="submit" disabled={!paid} className={ghostClass}>
+                    {paused ? "Resume" : "Pause"}
+                  </button>
+                </form>
                 {rule.triggerKind === "webhook" ? (
                   <form action={rotateWebhookToken}>
                     <input type="hidden" name="id" value={rule.id} />
@@ -107,34 +140,18 @@ export default async function AutomationsPage({
                     </button>
                   </form>
                 ) : null}
-                <form action={deleteAutomation}>
-                  <input type="hidden" name="id" value={rule.id} />
-                  <button type="submit" disabled={!paid} className={ghostClass}>
-                    Remove
-                  </button>
-                </form>
+                <RemoveRule id={rule.id} name={rule.name} waiting={waiting} disabled={!paid} />
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
         <div className="mt-10 grid gap-10 lg:grid-cols-2">
           <ActionsForm action={createStageAutomation} need="Tick at least one: send a letter or move the card." className="space-y-3">
             <h2 className="font-sign text-2xl tracking-[-0.03em]">When a card enters a stage</h2>
             <fieldset disabled={!paid} className="space-y-3">
-              <Field name="name" label="Name" placeholder="After the first conversation" />
-              <label className="block">
-                <span className={labelClass}>Stage</span>
-                <select name="stageId" required className={fieldClass} defaultValue="">
-                  <option value="" disabled>
-                    Choose a stage
-                  </option>
-                  {stageChoices.map((stage) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.pipelineName} · {stage.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <RuleField name="name" label="Name" placeholder="After the first conversation" />
+              <StageSelect name="stageId" label="Stage" choices={stageChoices} />
               <ActionSection name="sendLetter" label="Send a letter" defaultOn note="To the person on the card. The wait counts from when the card arrived.">
                 <LetterFields subject="Good to meet you" />
               </ActionSection>
@@ -143,21 +160,7 @@ export default async function AutomationsPage({
                 label="Move the card"
                 note="To another stage on the same board. The wait counts from when the card entered the stage above; if it has moved on by then, it stays where it is."
               >
-                <label className="block">
-                  <span className={labelClass}>New stage</span>
-                  <select name="moveToStageId" required className={fieldClass} defaultValue="">
-                    <option value="" disabled>
-                      Choose a stage
-                    </option>
-                    {stageChoices.map((stage) => (
-                      <option key={stage.id} value={stage.id}>
-                        {stage.pipelineName} · {stage.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <Field name="moveDelayDays" label="Wait, in days" placeholder="0" type="number" min={0} max={90} step={1} />
-                <Field name="moveDelayHours" label="Wait, in hours" placeholder="0" type="number" min={0} max={23} step={1} />
+                <MoveFields choices={stageChoices} />
               </ActionSection>
               <button type="submit" className={buttonClass}>
                 Save the rule
@@ -167,7 +170,7 @@ export default async function AutomationsPage({
           <ActionsForm action={createWebhookAutomation} need="Tick at least one: add a card or send a letter." className="space-y-3">
             <h2 className="font-sign text-2xl tracking-[-0.03em]">When a webhook arrives</h2>
             <fieldset disabled={!paid} className="space-y-3">
-              <Field name="name" label="Name" placeholder="A form on your site" />
+              <RuleField name="name" label="Name" placeholder="A form on your site" />
               <ActionSection
                 name="addCard"
                 label="Add a card"
@@ -177,7 +180,7 @@ export default async function AutomationsPage({
                 <CardStagePicker
                   stages={stageChoices}
                   stageRules={rules
-                    .filter((rule) => rule.triggerKind === "stage" && rule.stageId)
+                    .filter((rule) => rule.triggerKind === "stage" && rule.stageId && rule.pausedAt === null)
                     .map((rule) => ({ stageId: rule.stageId as string, letter: Boolean(rule.subject), move: Boolean(rule.moveToStageId) }))}
                 />
               </ActionSection>
@@ -250,58 +253,4 @@ function ruleActions(rule: RuleRow) {
   if (rule.triggerKind === "stage" && rule.moveStageName) lines.push(`Moves the card to ${rule.moveStageName} ${waitPhrase(rule.moveDelayHours)}.`);
   if (lines.length === 0) lines.push("Does nothing now: the stage it used was removed.");
   return lines;
-}
-
-function LetterFields({ subject }: { subject: string }) {
-  return (
-    <>
-      <Field name="delayDays" label="Wait, in days" placeholder="0" type="number" min={0} max={90} step={1} />
-      <Field name="delayHours" label="Wait, in hours" placeholder="0" type="number" min={0} max={23} step={1} />
-      <Field name="subject" label="Subject" placeholder={subject} />
-      <BodyField />
-    </>
-  );
-}
-
-function Field({
-  name,
-  label,
-  placeholder,
-  type = "text",
-  min,
-  max,
-  step,
-}: {
-  name: string;
-  label: string;
-  placeholder: string;
-  type?: string;
-  min?: number;
-  max?: number;
-  step?: number;
-}) {
-  return (
-    <label className="block">
-      <span className={labelClass}>{label}</span>
-      <input
-        name={name}
-        type={type}
-        min={min}
-        max={max}
-        step={step}
-        required={!/delay/i.test(name)}
-        placeholder={placeholder}
-        className={fieldClass}
-      />
-    </label>
-  );
-}
-
-function BodyField() {
-  return (
-    <label className="block">
-      <span className={labelClass}>Letter</span>
-      <textarea name="body" required rows={4} className={fieldClass} placeholder="The note, in this book’s voice." />
-    </label>
-  );
 }

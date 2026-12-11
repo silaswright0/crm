@@ -198,7 +198,10 @@ export const automations = pgTable("automations", {
   cardStageId: uuid("card_stage_id").references(() => stages.id, { onDelete: "set null" }),
   webhookTokenHash: text("webhook_token_hash").unique(),
   webhookTokenHint: text("webhook_token_hint"),
+  /** Set while the rule is paused: it queues nothing new, and what it already queued waits. */
+  pausedAt: timestamp("paused_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const scheduledSends = pgTable("scheduled_sends", {

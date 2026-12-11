@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { open, seal, sealStored } from "@/lib/secret-box";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   activities,
@@ -13,6 +13,8 @@ import {
   organizations,
   people,
   pipelines,
+  scheduledMoves,
+  scheduledSends,
   stages,
   workspaces,
 } from "@/lib/db/schema";
@@ -31,8 +33,10 @@ import type { PipelineKind } from "@/lib/types";
 export type BookErr = {
   ok: false;
   error: string;
-  code?: "missing" | "last" | "full" | "invalid" | "delay" | "move" | "actions" | "host" | "pro" | MailProblem;
+  code?: "missing" | "last" | "full" | "invalid" | "delay" | "move" | "actions" | "host" | "pro" | "duplicate" | "busy" | MailProblem;
   kind?: PipelineKind;
+  /** For "duplicate": the record that already has the value. */
+  other?: { id: string; name: string };
 };
 
 export type BookResult<T> = { ok: true; data: T } | BookErr;
@@ -109,15 +113,25 @@ function dueDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
 
-export async function createPerson(workspaceId: string, input: { name: string; email: string }) {
+export async function createPerson(workspaceId: string, input: { name: string; email: string; organizationId?: string | null }) {
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   if (!name) return err("A name is required.", "invalid");
   if (email && !isEmail(email)) return err("Use an email address.", "invalid");
+  let organizationId: string | null = null;
+  if (input.organizationId) {
+    if (!recordId(input.organizationId)) return err("That organization id is not valid.", "invalid");
+    const [organization] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, input.organizationId), eq(organizations.workspaceId, workspaceId)));
+    if (!organization) return err("That organization is not on this book.", "missing");
+    organizationId = organization.id;
+  }
 
   const [person] = await db
     .insert(people)
-    .values({ workspaceId, name, email: email || null })
+    .values({ workspaceId, name, email: email || null, organizationId })
     .returning({ id: people.id });
   if (!person) return err("Could not add the person.");
 
@@ -153,6 +167,16 @@ export async function updatePerson(
       .from(organizations)
       .where(and(eq(organizations.id, input.organizationId), eq(organizations.workspaceId, workspaceId)));
     if (!organization) return err("That organization is not on this book.", "missing");
+  }
+  // Only a changed email is checked: duplicates already on the book must not block other edits.
+  const [stored] = await db.select({ email: people.email }).from(people).where(and(eq(people.id, id), eq(people.workspaceId, workspaceId)));
+  if (email && email !== (stored?.email ?? "").toLowerCase()) {
+    const [taken] = await db
+      .select({ id: people.id, name: people.name })
+      .from(people)
+      .where(and(eq(people.workspaceId, workspaceId), sql`lower(${people.email}) = ${email}`, ne(people.id, id)))
+      .limit(1);
+    if (taken) return { ...err(`${taken.name} already has that email.`, "duplicate"), other: taken };
   }
 
   const [person] = await db
@@ -214,6 +238,338 @@ export async function updateOrganization(
     .returning({ id: organizations.id });
   if (!organization) return err("That organization is not on this book.", "missing");
   return ok({ id: organization.id });
+}
+
+export const PERSON_FIELDS = ["name", "email", "phone", "title", "organizationId"] as const;
+export type PersonField = (typeof PERSON_FIELDS)[number];
+export const ORGANIZATION_FIELDS = ["name", "domain", "industry"] as const;
+export type OrganizationField = (typeof ORGANIZATION_FIELDS)[number];
+
+/** Change one field of a person, checked as a full save is. */
+export async function updatePersonField(workspaceId: string, id: string, field: string, value: string) {
+  if (!recordId(id)) return err("A person is required.", "invalid");
+  if (!(PERSON_FIELDS as readonly string[]).includes(field)) return err("That is not a field on a person.", "invalid");
+  const [person] = await db.select().from(people).where(and(eq(people.id, id), eq(people.workspaceId, workspaceId)));
+  if (!person) return err("That person is not on this book.", "missing");
+  const next = {
+    id,
+    name: person.name,
+    email: person.email ?? "",
+    phone: person.phone ?? "",
+    title: person.title ?? "",
+    organizationId: person.organizationId,
+  };
+  if (field === "organizationId") next.organizationId = value.trim() || null;
+  else next[field as Exclude<PersonField, "organizationId">] = value;
+  return updatePerson(workspaceId, next);
+}
+
+/** Change one field of an organization, checked as a full save is. */
+export async function updateOrganizationField(workspaceId: string, id: string, field: string, value: string) {
+  if (!recordId(id)) return err("An organization is required.", "invalid");
+  if (!(ORGANIZATION_FIELDS as readonly string[]).includes(field)) return err("That is not a field on an organization.", "invalid");
+  const [organization] = await db
+    .select()
+    .from(organizations)
+    .where(and(eq(organizations.id, id), eq(organizations.workspaceId, workspaceId)));
+  if (!organization) return err("That organization is not on this book.", "missing");
+  const next = { id, name: organization.name, domain: organization.domain ?? "", industry: organization.industry ?? "" };
+  next[field as OrganizationField] = value;
+  return updateOrganization(workspaceId, next);
+}
+
+/** What goes with a person if they are deleted, for the confirm. Card notes stay on their cards. */
+export async function personFootprint(workspaceId: string, id: string) {
+  if (!recordId(id)) return null;
+  const [row] = await db
+    .select({
+      cards: sql<number>`(select count(*)::int from cards c where c.person_id = "people"."id")`,
+      notes: sql<number>`(select count(*)::int from activities a where a.person_id = "people"."id" and a.kind = 'note' and a.card_id is null and a.organization_id is null)`,
+      nextSteps: sql<number>`(select count(*)::int from next_actions n where n.person_id = "people"."id" and not n.done and n.card_id is null and n.organization_id is null)`,
+      messages: sql<number>`(select count(*)::int from messages m where m.person_id = "people"."id")`,
+    })
+    .from(people)
+    .where(and(eq(people.id, id), eq(people.workspaceId, workspaceId)));
+  return row ?? null;
+}
+
+/** What goes with an organization if it is deleted, for the confirm. */
+export async function organizationFootprint(workspaceId: string, id: string) {
+  if (!recordId(id)) return null;
+  const [row] = await db
+    .select({
+      cards: sql<number>`(select count(*)::int from cards c where c.organization_id = "organizations"."id")`,
+      people: sql<number>`(select count(*)::int from people p where p.organization_id = "organizations"."id")`,
+      notes: sql<number>`(select count(*)::int from activities a where a.organization_id = "organizations"."id" and a.kind = 'note' and a.card_id is null and a.person_id is null)`,
+      nextSteps: sql<number>`(select count(*)::int from next_actions n where n.organization_id = "organizations"."id" and not n.done and n.card_id is null and n.person_id is null)`,
+    })
+    .from(organizations)
+    .where(and(eq(organizations.id, id), eq(organizations.workspaceId, workspaceId)));
+  return row ?? null;
+}
+
+/** Delete a person. Their own notes and next steps go; their cards stay, with no contact, and notes
+ * written on a card or an organization stay there. Letters sent to them stay in Mail. */
+export async function deletePerson(workspaceId: string, id: string) {
+  if (!recordId(id)) return err("A person is required.", "invalid");
+  const removed = await db.transaction(async (tx) => {
+    const [person] = await tx
+      .select({ id: people.id, name: people.name })
+      .from(people)
+      .where(and(eq(people.id, id), eq(people.workspaceId, workspaceId)))
+      .for("update");
+    if (!person) return null;
+    await tx
+      .update(activities)
+      .set({ personId: null })
+      .where(and(eq(activities.personId, id), sql`(${activities.cardId} is not null or ${activities.organizationId} is not null)`));
+    await tx
+      .update(nextActions)
+      .set({ personId: null })
+      .where(and(eq(nextActions.personId, id), sql`(${nextActions.cardId} is not null or ${nextActions.organizationId} is not null)`));
+    await tx.delete(people).where(eq(people.id, id));
+    return person;
+  });
+  if (!removed) return err("That person is not on this book.", "missing");
+  return ok({ id: removed.id, name: removed.name });
+}
+
+/** Delete an organization. Every card belongs to one, so an organization with cards is refused:
+ * merge it into another instead. Its people stay, with no organization. */
+export async function deleteOrganization(workspaceId: string, id: string) {
+  if (!recordId(id)) return err("An organization is required.", "invalid");
+  const outcome = await db.transaction(async (tx) => {
+    const [organization] = await tx
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(and(eq(organizations.id, id), eq(organizations.workspaceId, workspaceId)))
+      .for("update");
+    if (!organization) return "missing" as const;
+    const [held] = await tx.select({ n: sql<number>`count(*)::int` }).from(cards).where(eq(cards.organizationId, id));
+    if ((held?.n ?? 0) > 0) return { busy: held.n };
+    await tx
+      .update(activities)
+      .set({ organizationId: null })
+      .where(and(eq(activities.organizationId, id), sql`(${activities.cardId} is not null or ${activities.personId} is not null)`));
+    await tx
+      .update(nextActions)
+      .set({ organizationId: null })
+      .where(and(eq(nextActions.organizationId, id), sql`(${nextActions.cardId} is not null or ${nextActions.personId} is not null)`));
+    await tx.delete(organizations).where(eq(organizations.id, id));
+    return organization;
+  });
+  if (outcome === "missing") return err("That organization is not on this book.", "missing");
+  if ("busy" in outcome) {
+    const cardsWord = outcome.busy === 1 ? "1 card belongs" : `${outcome.busy} cards belong`;
+    return err(`${cardsWord} to this organization. Merge it into another organization instead, and the cards move with it.`, "busy");
+  }
+  return ok({ id: outcome.id, name: outcome.name });
+}
+
+/** Most records one list action changes at once. */
+export const BULK_MAX = 500;
+
+/** Distinct record ids, or null when the list is empty, too long, or holds something else. */
+function bulkIds(ids: unknown) {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > BULK_MAX) return null;
+  const clean = [...new Set(ids.map((id) => String(id)))];
+  return clean.every((id) => isRecordId(id)) ? clean : null;
+}
+
+const BULK_ERROR = `Choose between 1 and ${BULK_MAX} records.`;
+
+/** Put several people under one organization, or under none. */
+export async function setPeopleOrganization(workspaceId: string, ids: unknown, organizationId: string | null) {
+  const list = bulkIds(ids);
+  if (!list) return err(BULK_ERROR, "invalid");
+  if (organizationId) {
+    if (!recordId(organizationId)) return err("That organization id is not valid.", "invalid");
+    const [organization] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, organizationId), eq(organizations.workspaceId, workspaceId)));
+    if (!organization) return err("That organization is not on this book.", "missing");
+  }
+  const updated = await db
+    .update(people)
+    .set({ organizationId: organizationId || null, updatedAt: new Date() })
+    .where(and(eq(people.workspaceId, workspaceId), inArray(people.id, list)))
+    .returning({ id: people.id });
+  return ok({ updated: updated.length });
+}
+
+/** Delete several people, each as deletePerson does. */
+export async function deletePeople(workspaceId: string, ids: unknown) {
+  const list = bulkIds(ids);
+  if (!list) return err(BULK_ERROR, "invalid");
+  let deleted = 0;
+  for (const id of list) {
+    if ((await deletePerson(workspaceId, id)).ok) deleted += 1;
+  }
+  return ok({ deleted });
+}
+
+/** Set the industry on several organizations; blank clears it. */
+export async function setOrganizationsIndustry(workspaceId: string, ids: unknown, industry: string) {
+  const list = bulkIds(ids);
+  if (!list) return err(BULK_ERROR, "invalid");
+  const updated = await db
+    .update(organizations)
+    .set({ industry: industry.trim().slice(0, 200) || null, updatedAt: new Date() })
+    .where(and(eq(organizations.workspaceId, workspaceId), inArray(organizations.id, list)))
+    .returning({ id: organizations.id });
+  return ok({ updated: updated.length });
+}
+
+/** Delete several organizations. Any that still have cards are kept, as deleteOrganization does. */
+export async function deleteOrganizations(workspaceId: string, ids: unknown) {
+  const list = bulkIds(ids);
+  if (!list) return err(BULK_ERROR, "invalid");
+  let deleted = 0;
+  let kept = 0;
+  for (const id of list) {
+    const result = await deleteOrganization(workspaceId, id);
+    if (result.ok) deleted += 1;
+    else if (result.code === "busy") kept += 1;
+  }
+  return ok({ deleted, kept });
+}
+
+/** Two different people on this book, or null. */
+async function personPair(workspaceId: string, keepId: string, dropId: string) {
+  if (!recordId(keepId) || !recordId(dropId) || keepId === dropId) return null;
+  const rows = await db
+    .select({ id: people.id, name: people.name })
+    .from(people)
+    .where(and(eq(people.workspaceId, workspaceId), inArray(people.id, [keepId, dropId])));
+  const keep = rows.find((row) => row.id === keepId);
+  const drop = rows.find((row) => row.id === dropId);
+  return keep && drop ? { keep, drop } : null;
+}
+
+/** Two different organizations on this book, or null. */
+async function organizationPair(workspaceId: string, keepId: string, dropId: string) {
+  if (!recordId(keepId) || !recordId(dropId) || keepId === dropId) return null;
+  const rows = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(and(eq(organizations.workspaceId, workspaceId), inArray(organizations.id, [keepId, dropId])));
+  const keep = rows.find((row) => row.id === keepId);
+  const drop = rows.find((row) => row.id === dropId);
+  return keep && drop ? { keep, drop } : null;
+}
+
+/** Merge a duplicate person into another. The kept record takes the chosen values; the duplicate's
+ * cards, notes, next steps and letters move to it, and the duplicate is deleted. */
+export async function mergePeople(
+  workspaceId: string,
+  input: { keepId: string; dropId: string; name: string; email: string; phone: string; title: string; organizationId: string | null },
+) {
+  const pair = await personPair(workspaceId, input.keepId, input.dropId);
+  if (!pair) return err("Choose two different people on this book.", "missing");
+  const name = input.name.trim();
+  if (!name) return err("A name is required.", "invalid");
+  const email = input.email.trim().toLowerCase();
+  if (email && !isEmail(email)) return err("Use an email address.", "invalid");
+  if (input.organizationId) {
+    if (!recordId(input.organizationId)) return err("That organization id is not valid.", "invalid");
+    const [organization] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, input.organizationId), eq(organizations.workspaceId, workspaceId)));
+    if (!organization) return err("That organization is not on this book.", "missing");
+  }
+  const { keep, drop } = pair;
+
+  await db.transaction(async (tx) => {
+    await tx.update(cards).set({ personId: keep.id }).where(eq(cards.personId, drop.id));
+    await tx.update(activities).set({ personId: keep.id }).where(eq(activities.personId, drop.id));
+    await tx.update(nextActions).set({ personId: keep.id }).where(eq(nextActions.personId, drop.id));
+    await tx.update(messages).set({ personId: keep.id }).where(eq(messages.personId, drop.id));
+    await tx.delete(people).where(eq(people.id, drop.id));
+    await tx
+      .update(people)
+      .set({
+        name,
+        email: email || null,
+        phone: input.phone.trim() || null,
+        title: input.title.trim() || null,
+        organizationId: input.organizationId || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(people.id, keep.id));
+    await tx.insert(activities).values({ workspaceId, personId: keep.id, kind: "note", body: `Merged with ${drop.name}: their cards, notes and mail now show here.` });
+  });
+  return ok({ id: keep.id, merged: drop.name });
+}
+
+/** Merge a duplicate organization into another: its cards, people, notes and next steps move over. */
+export async function mergeOrganizations(
+  workspaceId: string,
+  input: { keepId: string; dropId: string; name: string; domain: string; industry: string },
+) {
+  const pair = await organizationPair(workspaceId, input.keepId, input.dropId);
+  if (!pair) return err("Choose two different organizations on this book.", "missing");
+  const name = input.name.trim();
+  if (!name) return err("A name is required.", "invalid");
+  const domain = domainInput(input.domain);
+  if (domain === undefined) return err(DOMAIN_ERROR, "invalid");
+  const { keep, drop } = pair;
+
+  await db.transaction(async (tx) => {
+    await tx.update(cards).set({ organizationId: keep.id }).where(eq(cards.organizationId, drop.id));
+    await tx.update(people).set({ organizationId: keep.id }).where(eq(people.organizationId, drop.id));
+    await tx.update(activities).set({ organizationId: keep.id }).where(eq(activities.organizationId, drop.id));
+    await tx.update(nextActions).set({ organizationId: keep.id }).where(eq(nextActions.organizationId, drop.id));
+    await tx.delete(organizations).where(eq(organizations.id, drop.id));
+    await tx
+      .update(organizations)
+      .set({ name, domain, industry: input.industry.trim() || null, updatedAt: new Date() })
+      .where(eq(organizations.id, keep.id));
+    await tx.insert(activities).values({ workspaceId, organizationId: keep.id, kind: "note", body: `Merged with ${drop.name}: its cards, people and notes now show here.` });
+  });
+  return ok({ id: keep.id, merged: drop.name });
+}
+
+/** Records that look like the same one: people with the same email or name, organizations with the
+ * same name or domain. Shown on a record as a nudge to merge. */
+export async function likelyDuplicates(workspaceId: string, kind: "person" | "organization", id: string) {
+  if (!recordId(id)) return [];
+  if (kind === "person") {
+    const [person] = await db.select().from(people).where(and(eq(people.id, id), eq(people.workspaceId, workspaceId)));
+    if (!person) return [];
+    return db
+      .select({ id: people.id, name: people.name, detail: people.email })
+      .from(people)
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          ne(people.id, id),
+          person.email
+            ? sql`(lower(${people.email}) = ${person.email.toLowerCase()} or lower(${people.name}) = ${person.name.toLowerCase()})`
+            : sql`lower(${people.name}) = ${person.name.toLowerCase()}`,
+        ),
+      )
+      .limit(5);
+  }
+  const [organization] = await db
+    .select()
+    .from(organizations)
+    .where(and(eq(organizations.id, id), eq(organizations.workspaceId, workspaceId)));
+  if (!organization) return [];
+  return db
+    .select({ id: organizations.id, name: organizations.name, detail: organizations.domain })
+    .from(organizations)
+    .where(
+      and(
+        eq(organizations.workspaceId, workspaceId),
+        ne(organizations.id, id),
+        organization.domain
+          ? sql`(lower(${organizations.domain}) = ${organization.domain.toLowerCase()} or lower(${organizations.name}) = ${organization.name.toLowerCase()})`
+          : sql`lower(${organizations.name}) = ${organization.name.toLowerCase()}`,
+      ),
+    )
+    .limit(5);
 }
 
 async function findOrCreateOrganization(workspaceId: string, name: string) {
@@ -900,23 +1256,33 @@ function letterInput(subjectRaw: string | undefined, bodyRaw: string | undefined
 
 const LETTER_HALF = "A letter needs both a subject and the letter itself.";
 
-export async function createStageAutomation(
-  workspaceId: string,
-  input: {
-    name: string;
-    stageId: string;
-    /** Optional, together. Blank sends no letter. */
-    subject?: string;
-    body?: string;
-    delayDays?: unknown;
-    delayHours?: unknown;
-    /** Optional. Blank keeps the card in the rule's stage. */
-    moveToStageId?: string;
-    moveDelayDays?: unknown;
-    moveDelayHours?: unknown;
-  },
-) {
-  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+export type StageRuleInput = {
+  name: string;
+  stageId: string;
+  /** Optional, together. Blank sends no letter. */
+  subject?: string;
+  body?: string;
+  delayDays?: unknown;
+  delayHours?: unknown;
+  /** Optional. Blank keeps the card in the rule's stage. */
+  moveToStageId?: string;
+  moveDelayDays?: unknown;
+  moveDelayHours?: unknown;
+};
+
+export type WebhookRuleInput = {
+  name: string;
+  /** Optional. The stage a new card opens in; blank adds no card. */
+  cardStageId?: string;
+  /** Optional, together. Blank sends no letter. */
+  subject?: string;
+  body?: string;
+  delayDays?: unknown;
+  delayHours?: unknown;
+};
+
+/** A stage rule's fields, checked against this book: the same rules for a new rule and an edit. */
+async function stageRuleValues(workspaceId: string, input: StageRuleInput) {
   const name = input.name.trim();
   const stageId = recordId(input.stageId);
   if (!name || !stageId) return err("A name and a stage are required.", "invalid");
@@ -952,39 +1318,19 @@ export async function createStageAutomation(
     moveDelayHours = moveWait;
   }
   if (!letter && !moveToStageId) return err("A stage rule sends a letter, moves the card, or both. Choose at least one.", "actions");
-
-  const [rule] = await db
-    .insert(automations)
-    .values({
-      workspaceId,
-      name,
-      triggerKind: "stage",
-      stageId,
-      delayHours: wait,
-      subject: letter?.subject ?? null,
-      body: letter?.body ?? null,
-      moveToStageId,
-      moveDelayHours,
-    })
-    .returning({ id: automations.id });
-  if (!rule) return err("Could not save the rule.");
-  return ok({ id: rule.id });
+  return ok({
+    name,
+    stageId,
+    delayHours: wait,
+    subject: letter?.subject ?? null,
+    body: letter?.body ?? null,
+    moveToStageId,
+    moveDelayHours,
+  });
 }
 
-export async function createWebhookAutomation(
-  workspaceId: string,
-  input: {
-    name: string;
-    /** Optional. The stage a new card opens in; blank adds no card. */
-    cardStageId?: string;
-    /** Optional, together. Blank sends no letter. */
-    subject?: string;
-    body?: string;
-    delayDays?: unknown;
-    delayHours?: unknown;
-  },
-) {
-  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+/** A webhook rule's fields, checked against this book. */
+async function webhookRuleValues(workspaceId: string, input: WebhookRuleInput) {
   const name = input.name.trim();
   if (!name) return err("A name is required.", "invalid");
   const letter = letterInput(input.subject, input.body);
@@ -1005,6 +1351,26 @@ export async function createWebhookAutomation(
     cardStageId = stage.id;
   }
   if (!letter && !cardStageId) return err("A webhook rule adds a card, sends a letter, or both. Choose at least one.", "actions");
+  return ok({ name, delayHours: wait, subject: letter?.subject ?? null, body: letter?.body ?? null, cardStageId });
+}
+
+export async function createStageAutomation(workspaceId: string, input: StageRuleInput) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+  const values = await stageRuleValues(workspaceId, input);
+  if (!values.ok) return values;
+
+  const [rule] = await db
+    .insert(automations)
+    .values({ workspaceId, triggerKind: "stage", ...values.data })
+    .returning({ id: automations.id });
+  if (!rule) return err("Could not save the rule.");
+  return ok({ id: rule.id });
+}
+
+export async function createWebhookAutomation(workspaceId: string, input: WebhookRuleInput) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+  const values = await webhookRuleValues(workspaceId, input);
+  if (!values.ok) return values;
 
   const [held] = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -1017,18 +1383,124 @@ export async function createWebhookAutomation(
     .insert(automations)
     .values({
       workspaceId,
-      name,
       triggerKind: "webhook",
-      delayHours: wait,
-      subject: letter?.subject ?? null,
-      body: letter?.body ?? null,
-      cardStageId,
+      ...values.data,
       webhookTokenHash: webhookTokenHash(webhookToken),
       webhookTokenHint: webhookToken.slice(-4),
     })
     .returning({ id: automations.id });
   if (!rule) return err("Could not save the rule.");
   return ok({ id: rule.id, webhookToken });
+}
+
+/** What to do with letters and moves a rule already queued when the rule is edited:
+ * "update" brings them in line with the new rule, "keep" leaves them as they were queued. */
+export type QueuedChoice = "update" | "keep";
+
+/** Letters and card moves this rule has queued that have not gone yet. */
+export async function queuedWork(workspaceId: string, automationId: string) {
+  const [letters] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(scheduledSends)
+    .where(and(eq(scheduledSends.workspaceId, workspaceId), eq(scheduledSends.automationId, automationId), isNull(scheduledSends.sentAt), isNull(scheduledSends.abandonedAt)));
+  const [moves] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(scheduledMoves)
+    .where(and(eq(scheduledMoves.workspaceId, workspaceId), eq(scheduledMoves.automationId, automationId), isNull(scheduledMoves.movedAt), isNull(scheduledMoves.abandonedAt)));
+  return { letters: letters?.n ?? 0, moves: moves?.n ?? 0 };
+}
+
+/** Change a rule. Its trigger stays what it is: a stage rule stays a stage rule, a webhook keeps its
+ * token. New wait times apply to what is queued from now on; with "update", letters already waiting
+ * take the new wording (or are cancelled if the rule no longer sends one), and waiting moves follow the
+ * new target (or are cancelled if the rule no longer moves the card, or now watches another stage). */
+export async function updateAutomation(
+  workspaceId: string,
+  id: string,
+  input: StageRuleInput & WebhookRuleInput,
+  queued: QueuedChoice = "keep",
+) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+  if (!recordId(id)) return err("A rule is required.", "invalid");
+  const [current] = await db
+    .select({ id: automations.id, triggerKind: automations.triggerKind })
+    .from(automations)
+    .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)));
+  if (!current) return err("That rule is not on this book.", "missing");
+
+  const values =
+    current.triggerKind === "stage"
+      ? await stageRuleValues(workspaceId, input)
+      : await webhookRuleValues(workspaceId, input);
+  if (!values.ok) return values;
+  const next = values.data as {
+    name: string;
+    delayHours: number;
+    subject: string | null;
+    body: string | null;
+    stageId?: string;
+    moveToStageId?: string | null;
+    moveDelayHours?: number;
+    cardStageId?: string | null;
+  };
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(automations)
+      .set({ ...next, updatedAt: new Date() })
+      .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)));
+    if (queued !== "update") return;
+
+    const waitingLetters = and(
+      eq(scheduledSends.workspaceId, workspaceId),
+      eq(scheduledSends.automationId, id),
+      isNull(scheduledSends.sentAt),
+      isNull(scheduledSends.abandonedAt),
+    );
+    if (next.subject && next.body) {
+      await tx.update(scheduledSends).set({ subject: next.subject, body: next.body }).where(waitingLetters);
+    } else {
+      await tx
+        .update(scheduledSends)
+        .set({ abandonedAt: new Date(), claimedAt: null, lastError: "The rule no longer sends a letter." })
+        .where(waitingLetters);
+    }
+
+    if (current.triggerKind !== "stage") return;
+    const waitingMoves = and(
+      eq(scheduledMoves.workspaceId, workspaceId),
+      eq(scheduledMoves.automationId, id),
+      isNull(scheduledMoves.movedAt),
+      isNull(scheduledMoves.abandonedAt),
+    );
+    await tx
+      .update(scheduledMoves)
+      .set({ abandonedAt: new Date(), claimedAt: null, lastError: "The rule now watches another stage." })
+      .where(and(waitingMoves, ne(scheduledMoves.fromStageId, next.stageId as string)));
+    if (next.moveToStageId) {
+      await tx.update(scheduledMoves).set({ toStageId: next.moveToStageId }).where(waitingMoves);
+    } else {
+      await tx
+        .update(scheduledMoves)
+        .set({ abandonedAt: new Date(), claimedAt: null, lastError: "The rule no longer moves the card." })
+        .where(waitingMoves);
+    }
+  });
+  return ok({ id });
+}
+
+/** Pause or resume a rule. Paused, it queues nothing new and a webhook call to it is refused;
+ * what it already queued waits, and goes on resume if it is still due. */
+export async function setAutomationPaused(workspaceId: string, id: string, paused: boolean) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+  if (!recordId(id)) return err("A rule is required.", "invalid");
+  const [rule] = await db
+    .update(automations)
+    .set({ pausedAt: paused ? sql`coalesce(${automations.pausedAt}, now())` : null, updatedAt: new Date() })
+    .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)))
+    .returning({ id: automations.id, pausedAt: automations.pausedAt });
+  if (!rule) return err("That rule is not on this book.", "missing");
+  return ok({ id: rule.id, paused: rule.pausedAt !== null });
 }
 
 export type HookContact = { email: string; name: string; company: string; title: string; note: string };

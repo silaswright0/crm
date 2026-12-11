@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { activities, cards, organizations, people, pipelines, scheduledMoves, scheduledSends, stages, users, workspaces } from "@/lib/db/schema";
+import { activities, automations, cards, organizations, people, pipelines, scheduledMoves, scheduledSends, stages, users, workspaces } from "@/lib/db/schema";
 import { seedWorkspace } from "@/lib/db/seed";
 import * as book from "@/lib/book";
 import { deleteWorkspace } from "@/lib/account";
@@ -156,5 +156,111 @@ describe("automation actions", { skip }, () => {
     assert.equal(contact.name.length, 200);
     assert.equal(contact.company, "42");
     assert.equal(contact.note, "");
+  });
+  async function queueFor(automationId: string, fromStageId: string, toStageId: string) {
+    const [card] = await db.select({ id: cards.id }).from(cards).where(eq(cards.workspaceId, bookId)).limit(1);
+    const due = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    const [letter] = await db
+      .insert(scheduledSends)
+      .values({ workspaceId: bookId, automationId, toAddress: `queued-${Math.random()}@example.test`, subject: "Old", body: "Old words.", dueAt: due })
+      .returning();
+    const [move] = await db.insert(scheduledMoves).values({ workspaceId: bookId, automationId, cardId: card.id, fromStageId, toStageId, dueAt: due }).returning();
+    return { letter, move };
+  }
+
+  test("editing a rule can bring what it queued in line with it, or leave it as it was", async () => {
+    const created = await book.createStageAutomation(bookId, { name: "Edit me", stageId: sales[0], ...LETTER, delayDays: 1, delayHours: 0, moveToStageId: sales[1], moveDelayDays: 2, moveDelayHours: 0 });
+    assert.ok(created.ok);
+    const id = created.data.id;
+
+    const kept = await queueFor(id, sales[0], sales[1]);
+    const keep = await book.updateAutomation(bookId, id, { name: "Edited", stageId: sales[0], subject: "New", body: "New words.", delayDays: 0, delayHours: 3, moveToStageId: sales[2], moveDelayDays: 0, moveDelayHours: 1 }, "keep");
+    assert.ok(keep.ok, keep.ok ? "" : keep.error);
+    const [rule] = await db.select().from(automations).where(eq(automations.id, id));
+    assert.equal(rule.name, "Edited");
+    assert.equal(rule.subject, "New");
+    assert.equal(rule.delayHours, 3);
+    assert.equal(rule.moveToStageId, sales[2]);
+    assert.equal(rule.moveDelayHours, 1);
+    const [keptLetter] = await db.select().from(scheduledSends).where(eq(scheduledSends.id, kept.letter.id));
+    assert.equal(keptLetter.subject, "Old");
+    const [keptMove] = await db.select().from(scheduledMoves).where(eq(scheduledMoves.id, kept.move.id));
+    assert.equal(keptMove.toStageId, sales[1]);
+
+    const update = await book.updateAutomation(bookId, id, { name: "Edited", stageId: sales[0], subject: "Newer", body: "Newer words.", delayDays: 0, delayHours: 3, moveToStageId: sales[3], moveDelayDays: 0, moveDelayHours: 1 }, "update");
+    assert.ok(update.ok);
+    const [letter] = await db.select().from(scheduledSends).where(eq(scheduledSends.id, kept.letter.id));
+    assert.equal(letter.subject, "Newer");
+    assert.equal(letter.body, "Newer words.");
+    assert.equal(letter.dueAt.getTime(), kept.letter.dueAt.getTime(), "the send time stays");
+    const [move] = await db.select().from(scheduledMoves).where(eq(scheduledMoves.id, kept.move.id));
+    assert.equal(move.toStageId, sales[3]);
+    assert.equal(move.abandonedAt, null);
+
+    // Dropping the letter and watching another stage cancels what no longer fits.
+    const moved = await book.updateAutomation(bookId, id, { name: "Edited", stageId: sales[1], moveToStageId: sales[2], moveDelayDays: 0, moveDelayHours: 1 }, "update");
+    assert.ok(moved.ok);
+    const [dropped] = await db.select().from(scheduledSends).where(eq(scheduledSends.id, kept.letter.id));
+    assert.ok(dropped.abandonedAt, "the letter is cancelled");
+    const [stale] = await db.select().from(scheduledMoves).where(eq(scheduledMoves.id, kept.move.id));
+    assert.ok(stale.abandonedAt, "the move from the old stage is cancelled");
+  });
+
+  test("an edit is checked like a new rule, keeps the trigger, and stays on its own book", async () => {
+    const created = await book.createStageAutomation(bookId, { name: "Strict", stageId: sales[0], ...LETTER });
+    assert.ok(created.ok);
+    const none = await book.updateAutomation(bookId, created.data.id, { name: "Strict", stageId: sales[0] });
+    assert.equal(!none.ok && none.code, "actions");
+    const otherBoard = await book.updateAutomation(bookId, created.data.id, { name: "Strict", stageId: sales[0], moveToStageId: onboarding[1] });
+    assert.equal(!otherBoard.ok && otherBoard.code, "move");
+
+    const webhook = await hook(LETTER);
+    const [before] = await db.select().from(automations).where(eq(automations.id, webhook.id));
+    const edited = await book.updateAutomation(bookId, webhook.id, { name: "Renamed hook", stageId: sales[0], cardStageId: sales[0] });
+    assert.ok(edited.ok);
+    const [after] = await db.select().from(automations).where(eq(automations.id, webhook.id));
+    assert.equal(after.triggerKind, "webhook");
+    assert.equal(after.stageId, null, "a webhook rule does not become a stage rule");
+    assert.equal(after.cardStageId, sales[0]);
+    assert.equal(after.subject, null);
+    assert.equal(after.webhookTokenHash, before.webhookTokenHash, "the token stays");
+    const still = await enqueueWebhook(webhook.webhookToken, { email: `renamed-${stamp}@example.test` });
+    assert.ok(still.ok);
+
+    const [stranger] = await db.insert(workspaces).values({ name: "Stranger", plan: "pro" }).returning({ id: workspaces.id });
+    try {
+      const across = await book.updateAutomation(stranger.id, created.data.id, { name: "Taken", stageId: sales[0], ...LETTER });
+      assert.equal(!across.ok && across.code, "missing");
+      const pauseAcross = await book.setAutomationPaused(stranger.id, created.data.id, true);
+      assert.equal(!pauseAcross.ok && pauseAcross.code, "missing");
+    } finally {
+      await deleteWorkspace(stranger.id);
+    }
+  });
+
+  test("a paused rule queues nothing and refuses its webhook; resuming starts it again", async () => {
+    const rule = await book.createStageAutomation(bookId, { name: "Pausable", stageId: onboarding[1], ...LETTER, moveToStageId: onboarding[2] });
+    assert.ok(rule.ok);
+    const webhook = await hook({ cardStageId: onboarding[1] });
+    assert.ok((await book.setAutomationPaused(bookId, rule.data.id, true)).ok);
+    assert.ok((await book.setAutomationPaused(bookId, webhook.id, true)).ok);
+
+    const refused = await enqueueWebhook(webhook.webhookToken, { email: `paused-${stamp}@example.test` });
+    assert.equal(refused.ok, false);
+    assert.equal(!refused.ok && refused.status, 409);
+
+    const [card] = await db.select({ id: cards.id, personId: cards.personId }).from(cards).where(and(eq(cards.workspaceId, bookId), eq(cards.stageId, onboarding[0]))).limit(1);
+    assert.ok(card, "a card to move");
+    await db.update(people).set({ email: `pause-check-${stamp}@example.test` }).where(eq(people.id, card.personId as string));
+    assert.ok((await book.moveCard(bookId, card.id, onboarding[1])).ok);
+    assert.equal((await db.select().from(scheduledSends).where(eq(scheduledSends.automationId, rule.data.id))).length, 0);
+    assert.equal((await db.select().from(scheduledMoves).where(eq(scheduledMoves.automationId, rule.data.id))).length, 0);
+
+    const resumed = await book.setAutomationPaused(bookId, rule.data.id, false);
+    assert.ok(resumed.ok && !resumed.data.paused);
+    assert.ok((await book.moveCard(bookId, card.id, onboarding[0])).ok);
+    assert.ok((await book.moveCard(bookId, card.id, onboarding[1])).ok);
+    assert.equal((await db.select().from(scheduledSends).where(eq(scheduledSends.automationId, rule.data.id))).length, 1);
+    assert.equal((await db.select().from(scheduledMoves).where(eq(scheduledMoves.automationId, rule.data.id))).length, 1);
   });
 });

@@ -11,10 +11,13 @@ export function RecordFrame({
   identity,
   timeline,
   next,
+  banner,
 }: {
   kicker: string;
   title: string;
   quiet: boolean;
+  /** Notices under the title: a merge or error message, possible duplicates. */
+  banner?: React.ReactNode;
   identity: React.ReactNode;
   timeline: React.ReactNode;
   next: React.ReactNode;
@@ -26,6 +29,7 @@ export function RecordFrame({
         <h1 className="font-sign text-4xl leading-[0.9] tracking-[-0.04em] sm:text-5xl">{title}</h1>
         {quiet ? <QuietMark /> : null}
       </div>
+      {banner ? <div className="mt-6">{banner}</div> : null}
       <div className="mt-8 grid items-start gap-8 lg:grid-cols-[16rem_minmax(0,1fr)_16rem]">
         <section>{identity}</section>
         <section className="min-w-0">{timeline}</section>
@@ -131,6 +135,43 @@ export function RelatedLinks({
             <Link href={item.href} className="block hover:text-lacquer">
               <span className="block text-sm">{item.title}</span>
               {item.meta ? <span className="block text-xs text-muted">{item.meta}</span> : null}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** "3 notes", "1 note", or nothing. */
+export function counted(count: number, one: string, many: string) {
+  return count ? `${count} ${count === 1 ? one : many}` : "";
+}
+
+/** A nudge when other records look like this one, with a link to merge each into it. */
+export function DuplicateNotice({
+  kind,
+  recordId,
+  duplicates,
+}: {
+  kind: "people" | "organizations";
+  recordId: string;
+  duplicates: { id: string; name: string; detail: string | null }[];
+}) {
+  if (duplicates.length === 0) return null;
+  return (
+    <div role="note" className="mb-6 border-l-4 border-caution-line bg-caution px-4 py-3 text-caution-ink">
+      <p className="text-sm font-medium">{duplicates.length === 1 ? "This may be a duplicate." : "These may be duplicates."}</p>
+      <ul className="mt-1 space-y-1 text-sm">
+        {duplicates.map((other) => (
+          <li key={other.id}>
+            <Link href={`/${kind}/${other.id}`} className="underline underline-offset-2">
+              {other.name}
+            </Link>
+            {other.detail ? <span className="text-caution-ink/80"> · {other.detail}</span> : null}
+            {" · "}
+            <Link href={`/${kind}/${recordId}/merge?with=${other.id}`} className="font-medium underline underline-offset-2">
+              Merge into this one
             </Link>
           </li>
         ))}

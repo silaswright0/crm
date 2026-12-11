@@ -70,11 +70,20 @@ export type StageChoice = { id: string; name: string; pipelineName: string; pipe
 export type StageRuleSummary = { stageId: string; letter: boolean; move: boolean };
 
 /** Board, then stage, for the card a webhook opens; with a word on the stage rules that will also run. */
-export function CardStagePicker({ stages, stageRules }: { stages: StageChoice[]; stageRules: StageRuleSummary[] }) {
+export function CardStagePicker({
+  stages,
+  stageRules,
+  initialStageId,
+}: {
+  stages: StageChoice[];
+  stageRules: StageRuleSummary[];
+  initialStageId?: string | null;
+}) {
   const boards = [...new Map(stages.map((stage) => [stage.pipelineKind, stage.pipelineName])).entries()];
-  const [board, setBoard] = useState(boards[0]?.[0] ?? "");
+  const initial = stages.find((stage) => stage.id === initialStageId);
+  const [board, setBoard] = useState(initial?.pipelineKind ?? boards[0]?.[0] ?? "");
   const onBoard = stages.filter((stage) => stage.pipelineKind === board);
-  const [stageId, setStageId] = useState(onBoard[0]?.id ?? "");
+  const [stageId, setStageId] = useState(initial?.id ?? onBoard[0]?.id ?? "");
   const stage = stages.find((choice) => choice.id === stageId);
   const rules = stageRules.filter((rule) => rule.stageId === stageId);
   const letters = rules.filter((rule) => rule.letter).length;

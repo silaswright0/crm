@@ -34,7 +34,7 @@ export async function enqueueStageLetters(workspaceId: string, personId: string 
   const rows = await db
     .select()
     .from(automations)
-    .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId)));
+    .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId), isNull(automations.pausedAt)));
   // A move-only rule has no letter to queue.
   const rules = rows.flatMap((rule) => (rule.subject && rule.body ? [{ ...rule, subject: rule.subject, body: rule.body }] : []));
   if (rules.length === 0) return;
@@ -58,7 +58,7 @@ export async function enqueueStageMoves(workspaceId: string, cardId: string, sta
   const rules = await db
     .select({ id: automations.id, moveToStageId: automations.moveToStageId, moveDelayHours: automations.moveDelayHours })
     .from(automations)
-    .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId)));
+    .where(and(eq(automations.workspaceId, workspaceId), eq(automations.triggerKind, "stage"), eq(automations.stageId, stageId), isNull(automations.pausedAt)));
   const moving = rules.filter((rule) => rule.moveToStageId && rule.moveToStageId !== stageId);
   if (moving.length === 0) return;
 
@@ -109,6 +109,7 @@ export async function enqueueWebhook(token: string, payload: unknown) {
   }
 
   const { rule } = row;
+  if (rule.pausedAt) return { ok: false as const, status: 409, error: "This rule is paused. Resume it on the Automations page to take calls again." };
   const letter = rule.subject && rule.body ? { subject: rule.subject, body: rule.body } : null;
   if (!letter && !rule.cardStageId) {
     return { ok: false as const, status: 409, error: "This rule has nothing left to do: the stage it added cards to was removed." };
@@ -179,7 +180,8 @@ async function dispatchDue() {
 
 type DueMove = { id: string; workspace_id: string; card_id: string; from_stage_id: string; to_stage_id: string };
 
-/** Carry out moves whose wait is over. A card that left the rule's stage in the meantime stays put. */
+/** Carry out moves whose wait is over. A card that left the rule's stage in the meantime stays put.
+ * Moves from a paused rule wait until it is resumed. */
 export async function dispatchDueMoves() {
   await db.execute(sql`
     update scheduled_moves m
@@ -198,6 +200,7 @@ export async function dispatchDueMoves() {
         where id in (
           select m.id from scheduled_moves m
           join workspaces w on w.id = m.workspace_id and w.plan = 'pro'
+          join automations a on a.id = m.automation_id and a.paused_at is null
           where m.moved_at is null
             and m.abandoned_at is null
             and m.due_at <= now()
@@ -249,6 +252,7 @@ export async function dispatchDueLetters() {
         where id in (
           select s.id from scheduled_sends s
           join workspaces w on w.id = s.workspace_id and w.plan = 'pro'
+          join automations a on a.id = s.automation_id and a.paused_at is null
           where s.sent_at is null
             and s.abandoned_at is null
             and s.due_at <= now()
