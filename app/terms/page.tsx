@@ -1,7 +1,12 @@
 import { legalDetails } from "@/lib/legal";
 import { LegalPage, Section } from "@/components/legal-page";
 
-export const metadata = { title: "Terms of service · MusterLog" };
+export const metadata = {
+  title: "Terms of service",
+  description: "The terms for using MusterLog, including plans, billing, your data, and acceptable use.",
+  alternates: { canonical: "/terms" },
+  openGraph: { title: "Terms of service · MusterLog", description: "The terms for using MusterLog, including plans, billing, your data, and acceptable use.", url: "/terms" },
+};
 export const dynamic = "force-dynamic";
 
 // A starting draft that matches how the service and its billing work, not legal advice.

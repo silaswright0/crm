@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { login, signup } from "@/lib/actions";
@@ -21,11 +22,21 @@ const errors: Record<string, string> = {
   unavailable: "The book could not be opened. Log in if this email is already yours.",
 };
 
-export default async function Home({
+type HomeProps = { searchParams: Promise<{ mode?: string; error?: string; notice?: string }> };
+
+/** The sign-in and sign-up form. Search engines are sent to the home page instead. */
+export async function generateMetadata({ searchParams }: HomeProps): Promise<Metadata> {
+  const params = await searchParams;
+  return {
+    title: params.mode === "signup" ? "Open a workspace" : "Log in",
+    alternates: { canonical: "/login" },
+    robots: { index: false, follow: true },
+  };
+}
+
+export default async function LoginPage({
   searchParams,
-}: {
-  searchParams: Promise<{ mode?: string; error?: string; notice?: string }>;
-}) {
+}: HomeProps) {
   // Check the account still exists, not just the cookie: a session for a deleted user or workspace
   // would otherwise bounce between here and /counter forever.
   if (await workspaceContext()) redirect("/counter");
@@ -39,10 +50,10 @@ export default async function Home({
   return (
     <AuthFrame lede="See the deal that stalled, before it goes cold.">
           <div className="flex gap-5 text-sm">
-            <Link href="/" className={mode === "login" ? "border-b-2 border-ink pb-0.5" : "text-muted"}>
+            <Link href="/login" className={mode === "login" ? "border-b-2 border-ink pb-0.5" : "text-muted"}>
               Log in
             </Link>
-            <Link href="/?mode=signup" className={mode === "signup" ? "border-b-2 border-ink pb-0.5" : "text-muted"}>
+            <Link href="/login?mode=signup" className={mode === "signup" ? "border-b-2 border-ink pb-0.5" : "text-muted"}>
               Open a workspace
             </Link>
           </div>

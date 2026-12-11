@@ -1,3 +1,4 @@
+import { PRIVATE_ROBOTS } from "@/lib/site";
 import Link from "next/link";
 import { completePasswordReset } from "@/lib/actions";
 import { resetLinkValid } from "@/lib/password-reset";
@@ -5,7 +6,7 @@ import { AuthFrame } from "@/components/auth-frame";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Set a new password · MusterLog" };
+export const metadata = { title: "Set a new password", robots: PRIVATE_ROBOTS };
 
 const errors: Record<string, string> = {
   password: "Use 10 to 72 characters.",

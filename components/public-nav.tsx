@@ -28,6 +28,18 @@ export function PublicNav({ current }: { current?: FeatureSlug }) {
           </span>
         );
       })}
+      <span className="mx-2 text-sign-muted/60">·</span>
+      <Link href="/pricing" className="hover:text-paper">
+        Pricing
+      </Link>
+      <span>, </span>
+      <Link href="/help" className="hover:text-paper">
+        Help
+      </Link>
+      <span className="mx-2 text-sign-muted/60">·</span>
+      <Link href="/login" className="hover:text-paper">
+        Log in
+      </Link>
     </nav>
   );
 }

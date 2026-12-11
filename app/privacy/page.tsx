@@ -1,7 +1,12 @@
 import { legalDetails } from "@/lib/legal";
 import { LegalPage, Section } from "@/components/legal-page";
 
-export const metadata = { title: "Privacy policy · MusterLog" };
+export const metadata = {
+  title: "Privacy policy",
+  description: "What MusterLog collects, why, who else handles it, and your choices under PIPEDA.",
+  alternates: { canonical: "/privacy" },
+  openGraph: { title: "Privacy policy · MusterLog", description: "What MusterLog collects, why, who else handles it, and your choices under PIPEDA.", url: "/privacy" },
+};
 export const dynamic = "force-dynamic";
 
 // A plain-language policy that matches what the app stores and who it shares data with.

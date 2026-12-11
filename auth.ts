@@ -12,7 +12,7 @@ const MISSING_USER_HASH = "$2b$10$H6iAH7E19/fDroV0uThMGuqmzF87zseM6QdqwYimpPNo23
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt" },
-  pages: { signIn: "/" },
+  pages: { signIn: "/login" },
   logger: {
     error(error) {
       if (error instanceof CredentialsSignin) return;

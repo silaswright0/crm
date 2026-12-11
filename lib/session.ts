@@ -23,6 +23,6 @@ export async function workspaceContext() {
 
 export async function requireWorkspace() {
   const context = await workspaceContext();
-  if (!context) redirect("/");
+  if (!context) redirect("/login");
   return context;
 }

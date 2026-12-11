@@ -104,21 +104,21 @@ async function issueHookToken(id: string, token: string) {
 }
 
 export async function signup(formData: FormData) {
-  if (!(await allowClient("signup", 5, HOUR_MS))) redirect("/?mode=signup&error=slow");
+  if (!(await allowClient("signup", 5, HOUR_MS))) redirect("/login?mode=signup&error=slow");
   const name = text(formData.get("name"));
   const email = text(formData.get("email")).toLowerCase();
   const password = String(formData.get("password") ?? "");
   const workspaceName = text(formData.get("workspace"));
 
   if (!name || !workspaceName || !password) {
-    redirect("/?mode=signup&error=missing");
+    redirect("/login?mode=signup&error=missing");
   }
   // bcrypt reads only the first 72 bytes, so a longer password would silently stop counting past that.
-  if (password.length < 10 || Buffer.byteLength(password, "utf8") > 72) redirect("/?mode=signup&error=password");
-  if (!isEmail(email)) redirect("/?mode=signup&error=email");
+  if (password.length < 10 || Buffer.byteLength(password, "utf8") > 72) redirect("/login?mode=signup&error=password");
+  if (!isEmail(email)) redirect("/login?mode=signup&error=email");
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (existing) redirect("/?mode=signup&error=unavailable");
+  if (existing) redirect("/login?mode=signup&error=unavailable");
 
   try {
     await db.transaction(async (tx) => {
@@ -140,26 +140,26 @@ export async function signup(formData: FormData) {
       await seedWorkspace(tx, workspace.id, { sample: planSwitchAllowed() });
     });
   } catch (error) {
-    if (isUniqueViolation(error)) redirect("/?mode=signup&error=unavailable");
+    if (isUniqueViolation(error)) redirect("/login?mode=signup&error=unavailable");
     throw error;
   }
 
-  await enter(email, password, "/?error=opened");
+  await enter(email, password, "/login?error=opened");
 }
 
 export async function login(formData: FormData) {
-  if (!(await allowClient("login", 30, 15 * 60 * 1000))) redirect("/?error=slow");
+  if (!(await allowClient("login", 30, 15 * 60 * 1000))) redirect("/login?error=slow");
   const email = text(formData.get("email")).toLowerCase();
   const password = String(formData.get("password") ?? "");
-  if (!isEmail(email)) redirect("/?error=email");
-  if (!password) redirect("/?error=CredentialsSignin");
+  if (!isEmail(email)) redirect("/login?error=email");
+  if (!password) redirect("/login?error=CredentialsSignin");
   // Per-address cap too, so guessing one account's password from many IPs still slows down.
-  if (!allow(`login-email:${email}`, 10, HOUR_MS)) redirect("/?error=slow");
-  await enter(email, password, "/?error=CredentialsSignin");
+  if (!allow(`login-email:${email}`, 10, HOUR_MS)) redirect("/login?error=slow");
+  await enter(email, password, "/login?error=CredentialsSignin");
 }
 
 export async function requestPasswordReset(formData: FormData) {
-  if (!passwordResetAvailable()) redirect("/");
+  if (!passwordResetAvailable()) redirect("/login");
   if (!(await allowClient("reset", 5, HOUR_MS))) redirect("/reset?error=slow");
   const email = text(formData.get("email")).toLowerCase();
   if (!isEmail(email)) redirect("/reset?error=email");
@@ -186,7 +186,7 @@ export async function completePasswordReset(formData: FormData) {
   if (passwordProblem(password)) redirect(`/reset/${token}?error=password`);
   const result = await completeReset(token, password);
   if (!result.ok) redirect(result.code === "link" ? "/reset?error=link" : `/reset/${token}?error=${result.code}`);
-  redirect("/?notice=reset");
+  redirect("/login?notice=reset");
 }
 
 export async function changePassword(formData: FormData) {
@@ -203,7 +203,7 @@ export async function changePassword(formData: FormData) {
     .set({ passwordHash: await bcrypt.hash(password, 10), passwordChangedAt: new Date() })
     .where(eq(users.id, user.id));
   // The change signs out every session, this one included, so sign this one straight back in.
-  await enter(user.email, password, "/?notice=reset", "/settings?password=changed");
+  await enter(user.email, password, "/login?notice=reset", "/settings?password=changed");
 }
 
 /** Delete the signed-in book and everything in it, after the password and the book's name. */
@@ -215,7 +215,7 @@ export async function deleteAccount(formData: FormData) {
   // Stop billing first: a book must not be deleted while Stripe keeps charging for it.
   if (!(await cancelSubscriptionNow(workspace))) redirect("/settings?delete=billing");
   await deleteWorkspace(workspace.id);
-  await signOut({ redirectTo: "/?notice=deleted" });
+  await signOut({ redirectTo: "/login?notice=deleted" });
 }
 
 export async function logout() {

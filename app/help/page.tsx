@@ -2,7 +2,12 @@ import Link from "next/link";
 import { HelpFrame } from "@/components/help-page";
 import { HELP_ARTICLES, HELP_GROUPS } from "@/lib/help-articles";
 
-export const metadata = { title: "Help · MusterLog" };
+export const metadata = {
+  title: "Help",
+  description: "Short guides to MusterLog: getting started, importing contacts, connecting mail, automations, the API, MCP, and billing.",
+  alternates: { canonical: "/help" },
+  openGraph: { title: "Help · MusterLog", description: "Short guides to MusterLog: getting started, importing contacts, connecting mail, automations, the API, MCP, and billing.", url: "/help" },
+};
 export const dynamic = "force-dynamic";
 
 export default function HelpIndexPage() {

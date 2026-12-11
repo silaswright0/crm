@@ -1,3 +1,4 @@
+import { PRIVATE_ROBOTS } from "@/lib/site";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requestPasswordReset } from "@/lib/actions";
@@ -6,7 +7,7 @@ import { AuthFrame } from "@/components/auth-frame";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Reset your password · MusterLog" };
+export const metadata = { title: "Reset your password", robots: PRIVATE_ROBOTS };
 
 const errors: Record<string, string> = {
   email: "Use an email address.",
@@ -45,7 +46,7 @@ export default async function ResetRequestPage({
           {noAccount ? (
             <p className="mt-4 text-sm leading-6 text-lacquer">
               No account uses that email. Check the spelling, or{" "}
-              <Link href="/?mode=signup" className="underline underline-offset-2">
+              <Link href="/login?mode=signup" className="underline underline-offset-2">
                 open a workspace
               </Link>
               .
@@ -64,7 +65,7 @@ export default async function ResetRequestPage({
         </>
       )}
       <p className="mt-6 text-sm">
-        <Link href="/" className="text-muted hover:text-ink">
+        <Link href="/login" className="text-muted hover:text-ink">
           Back to log in
         </Link>
       </p>

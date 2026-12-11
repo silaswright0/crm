@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, IBM_Plex_Mono, Public_Sans } from "next/font/google";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, indexable, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 const sans = Public_Sans({
@@ -18,10 +19,17 @@ const mono = IBM_Plex_Mono({
   variable: "--font-plex",
 });
 
-export const metadata: Metadata = {
-  title: "MusterLog",
-  description: "See the deal that stalled, before it goes cold.",
-};
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(siteUrl()),
+    title: { default: SITE_TITLE, template: `%s · ${SITE_NAME}` },
+    description: SITE_DESCRIPTION,
+    applicationName: SITE_NAME,
+    openGraph: { type: "website", siteName: SITE_NAME, locale: "en_CA", title: SITE_TITLE, description: SITE_DESCRIPTION },
+    twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION },
+    robots: indexable() ? { index: true, follow: true } : { index: false, follow: false },
+  };
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
