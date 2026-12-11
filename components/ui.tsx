@@ -108,3 +108,22 @@ export function ViewToggle({
 export function EmptyLine({ children }: { children: React.ReactNode }) {
   return <p className="font-sign text-2xl tracking-[-0.03em] text-ink">{children}</p>;
 }
+
+/** A small pencil, for links that open a record to edit it. */
+export function PenIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+      <path d="M11.2 2.3l2.5 2.5-8.4 8.4-3.2.7.7-3.2z" />
+      <path d="M9.8 3.7l2.5 2.5" />
+    </svg>
+  );
+}
+
+/** The pencil as a link to a record's page, labelled for screen readers. */
+export function EditLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} aria-label={label} title={label} className="inline-flex size-7 items-center justify-center text-muted hover:text-lacquer">
+      <PenIcon />
+    </Link>
+  );
+}

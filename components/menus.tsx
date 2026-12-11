@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { deleteCard, deleteStage, editCard, moveCard, renameStage } from "@/lib/actions";
@@ -8,6 +8,11 @@ import type { BoardCard, BoardStage, PipelineKind } from "@/lib/types";
 import { buttonClass, fieldClass } from "@/components/ui";
 
 const closeMenuContext = createContext<() => void>(() => {});
+
+/** Closes the menu an item sits in. */
+export function useCloseMenu() {
+  return useContext(closeMenuContext);
+}
 
 export function Kebab({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -21,10 +26,17 @@ export function Kebab({ label, children }: { label: string; children: React.Reac
     if (!rect) return;
     const width = 224;
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    // The panel's real height once it is open; a guess for the first placement.
+    const height = panelRef.current?.offsetHeight ?? 340;
     const below = rect.bottom + 6;
-    const top = below + 340 > window.innerHeight ? Math.max(8, rect.top - 340) : below;
+    const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below;
     setBox({ top, left });
   }
+
+  // Once open, place it again by its measured height, so a short menu sits right by its button.
+  useLayoutEffect(() => {
+    if (open) place();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

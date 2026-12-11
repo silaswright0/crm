@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { createStageAutomation, createWebhookAutomation, rotateWebhookToken, setAutomationPaused } from "@/lib/actions";
+import { createStageAutomation, createWebhookAutomation } from "@/lib/actions";
 import { listAutomationStages, listAutomations } from "@/lib/db/queries";
 import { hookEndpoint } from "@/lib/desk";
 import { mailDeliveryFor } from "@/lib/mail";
@@ -9,9 +9,9 @@ import { DeskGate } from "@/components/desk";
 import { ActionSection, ActionsForm, CardStagePicker } from "@/components/automation-actions";
 import { ForgetIssuedToken } from "@/components/forget-issued-token";
 import { LetterFields, MoveFields, RuleField, StageSelect, waitingPhrase } from "@/components/automation-fields";
-import { RemoveRule } from "@/components/remove-rule";
+import { RuleMenu } from "@/components/rule-menu";
 import { CopyButton } from "@/components/copy-button";
-import { PageHeader, buttonClass, ghostClass } from "@/components/ui";
+import { PageHeader, buttonClass } from "@/components/ui";
 
 export default async function AutomationsPage({
   searchParams,
@@ -119,29 +119,11 @@ export default async function AutomationsPage({
                   </div>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-start gap-2 sm:justify-end">
-                {paid ? (
-                  <Link href={`/automations/${rule.id}`} className={ghostClass}>
-                    Edit
-                  </Link>
-                ) : null}
-                <form action={setAutomationPaused}>
-                  <input type="hidden" name="id" value={rule.id} />
-                  <input type="hidden" name="paused" value={paused ? "0" : "1"} />
-                  <button type="submit" disabled={!paid} className={ghostClass}>
-                    {paused ? "Resume" : "Pause"}
-                  </button>
-                </form>
-                {rule.triggerKind === "webhook" ? (
-                  <form action={rotateWebhookToken}>
-                    <input type="hidden" name="id" value={rule.id} />
-                    <button type="submit" disabled={!paid} className={ghostClass}>
-                      New token
-                    </button>
-                  </form>
-                ) : null}
-                <RemoveRule id={rule.id} name={rule.name} waiting={waiting} disabled={!paid} />
-              </div>
+              {paid ? (
+                <div className="flex justify-end">
+                  <RuleMenu id={rule.id} name={rule.name} paused={paused} webhook={rule.triggerKind === "webhook"} waiting={waiting} />
+                </div>
+              ) : null}
             </li>
             );
           })}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { bulkOrganizations, bulkPeople, saveOrganizationField, savePersonField, type BulkResult } from "@/lib/actions";
 import { InlineField } from "@/components/inline-field";
-import { QuietMark, buttonClass, fieldClass, ghostClass, tableHeadClass } from "@/components/ui";
+import { EditLink, QuietMark, buttonClass, fieldClass, ghostClass, tableHeadClass } from "@/components/ui";
 
 export type PersonRow = {
   id: string;
@@ -281,7 +281,12 @@ export function PeopleTable({ rows, organizations }: { rows: PersonRow[]; organi
                 </td>
                 <td className="py-2 pr-4">{person.email ?? "—"}</td>
                 <td className="py-2 pr-4">{person.lastTouch ?? "—"}</td>
-                <td className="py-2 text-right">{person.quiet ? <QuietMark /> : null}</td>
+                <td className="py-2 text-right">
+                  <div className="flex items-center justify-end gap-2">
+                    {person.quiet ? <QuietMark /> : null}
+                    <EditLink href={`/people/${person.id}`} label={`Edit ${person.name}`} />
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -402,7 +407,12 @@ export function OrganizationsTable({ rows }: { rows: OrganizationRow[] }) {
                 <td className="py-2 pr-4">{organization.domain ?? "—"}</td>
                 <td className="py-2 pr-4">{organization.peopleCount}</td>
                 <td className="py-2 pr-4">{organization.cardCount}</td>
-                <td className="py-2 text-right">{organization.quiet ? <QuietMark /> : null}</td>
+                <td className="py-2 text-right">
+                  <div className="flex items-center justify-end gap-2">
+                    {organization.quiet ? <QuietMark /> : null}
+                    <EditLink href={`/organizations/${organization.id}`} label={`Edit ${organization.name}`} />
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
