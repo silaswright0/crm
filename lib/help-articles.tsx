@@ -256,7 +256,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       <>
         <P>Automations do the follow-up for you. There are two kinds, and both are part of Pro.</P>
         <H2>Stage rules</H2>
-        <P>A stage rule runs when a card arrives in a stage. It can send a letter to the card&apos;s person after a wait, move the card to another stage on the same board after a wait, or both.</P>
+        <P>A stage rule runs when a card arrives in a stage, whether it is moved there or added there (cards brought in by an import do not set rules off). It can send a letter to the card&apos;s person after a wait, move the card to another stage on the same board after a wait, or both.</P>
         <Tip>
           Example: when a card lands in <Ui>Proposal</Ui>, email the person 3 days later (&quot;Any questions about the quote?&quot;), and
           move the card back to <Ui>Talking</Ui> after 10 days.

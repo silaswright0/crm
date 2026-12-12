@@ -263,4 +263,27 @@ describe("automation actions", { skip }, () => {
     assert.equal((await db.select().from(scheduledSends).where(eq(scheduledSends.automationId, rule.data.id))).length, 1);
     assert.equal((await db.select().from(scheduledMoves).where(eq(scheduledMoves.automationId, rule.data.id))).length, 1);
   });
+
+  test("a card added straight to a stage sets off that stage's rules, like one moved in", async () => {
+    const rule = await book.createStageAutomation(bookId, { name: "On arrival", stageId: onboarding[3], ...LETTER, delayDays: 0, delayHours: 1, moveToStageId: onboarding[2], moveDelayDays: 1, moveDelayHours: 0 });
+    assert.ok(rule.ok);
+    const email = `added-${stamp}@example.test`;
+    assert.ok((await book.createPerson(bookId, { name: `Added Here ${stamp}`, email })).ok);
+
+    const added = await book.createCard(bookId, { stageId: onboarding[3], organization: `Added Co ${stamp}`, person: `Added Here ${stamp}`, title: "", value: "" });
+    assert.ok(added.ok);
+    const sends = await db.select().from(scheduledSends).where(eq(scheduledSends.automationId, rule.data.id));
+    assert.equal(sends.length, 1);
+    assert.equal(sends[0].toAddress, email);
+    const moves = await db.select().from(scheduledMoves).where(eq(scheduledMoves.automationId, rule.data.id));
+    assert.equal(moves.length, 1);
+    assert.equal(moves[0].cardId, added.data.id);
+    assert.equal(moves[0].toStageId, onboarding[2]);
+
+    // A card with no person still gets its move; there is no one to write to.
+    const nobody = await book.createCard(bookId, { stageId: onboarding[3], organization: `Nobody Co ${stamp}`, person: "", title: "", value: "" });
+    assert.ok(nobody.ok);
+    assert.equal((await db.select().from(scheduledSends).where(eq(scheduledSends.automationId, rule.data.id))).length, 1);
+    assert.equal((await db.select().from(scheduledMoves).where(eq(scheduledMoves.automationId, rule.data.id))).length, 2);
+  });
 });

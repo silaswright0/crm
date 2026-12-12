@@ -620,7 +620,10 @@ async function findOrCreatePerson(workspaceId: string, name: string, organizatio
   return created.id;
 }
 
-/** Insert a card with its onboarding checklist and its "opened" line. Returns the card id. */
+/**
+ * Insert a card with its onboarding checklist and its "opened" line, then queue the stage's rules:
+ * a card added straight to a stage arrives there just as one moved in does. Returns the card id.
+ */
 async function openCard(
   workspaceId: string,
   input: {
@@ -658,6 +661,8 @@ async function openCard(
     kind: "created",
     body: input.openedBy,
   });
+  await enqueueStageLetters(workspaceId, input.personId, input.stageId);
+  await enqueueStageMoves(workspaceId, card.id, input.stageId);
   return card.id;
 }
 
@@ -1592,8 +1597,6 @@ export async function addCardFromWebhook(workspaceId: string, stageId: string, r
   if (contact.note) {
     await db.insert(activities).values({ workspaceId, cardId: card, personId, organizationId, kind: "note", body: contact.note });
   }
-  await enqueueStageLetters(workspaceId, personId, stage.stage.id);
-  await enqueueStageMoves(workspaceId, card, stage.stage.id);
   return ok({ personId, cardId: card, cardCreated: true });
 }
 

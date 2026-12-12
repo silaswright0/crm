@@ -83,7 +83,7 @@ export default async function DevelopersPage({ searchParams }: { searchParams: P
           )}
           {paid && keys.length < MAX_KEYS ? (
             <form action={createApiKey} className="mt-4 flex flex-wrap items-end gap-2">
-              <input name="name" required maxLength={60} placeholder="What will use it, e.g. Website form" aria-label="Key name" className={`${fieldClass} max-w-72`} />
+              <input name="name" required maxLength={60} placeholder="Name" aria-label="Key name" className={`${fieldClass} max-w-72`} />
               <button type="submit" className={buttonClass}>
                 Make a key
               </button>
