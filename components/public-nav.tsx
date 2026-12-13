@@ -13,7 +13,8 @@ export function featureHref(slug: string) {
   return `/features/${slug}`;
 }
 
-export function PublicNav({ current }: { current?: FeatureSlug }) {
+/** `login: false` where the page shows its own Log in button beside the nav. */
+export function PublicNav({ current, login = true }: { current?: FeatureSlug; login?: boolean }) {
   return (
     <nav aria-label="Features" className="flex max-w-full flex-wrap items-baseline justify-end font-mono text-[11px] text-sign-muted">
       {publicFeatures.map((feature, index) => {
@@ -36,10 +37,14 @@ export function PublicNav({ current }: { current?: FeatureSlug }) {
       <Link href="/help" className="hover:text-paper">
         Help
       </Link>
-      <span className="mx-2 text-sign-muted/60">·</span>
-      <Link href="/login" className="hover:text-paper">
-        Log in
-      </Link>
+      {login ? (
+        <>
+          <span className="mx-2 text-sign-muted/60">·</span>
+          <Link href="/login" className="hover:text-paper">
+            Log in
+          </Link>
+        </>
+      ) : null}
     </nav>
   );
 }
