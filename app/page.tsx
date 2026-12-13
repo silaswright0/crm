@@ -29,7 +29,7 @@ const features = [
   {
     slug: "automations",
     name: "Follow-ups that send themselves",
-    text: "When a deal reaches a stage, send a letter or move it on after a wait. Your website form can add cards straight to a board.",
+    text: "When a deal reaches a stage, send a letter or move it on after a timer. Your website form can add cards straight to a board.",
   },
   {
     slug: "mcp",

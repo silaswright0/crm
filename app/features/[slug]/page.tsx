@@ -54,11 +54,11 @@ const copy: Record<FeatureSlug, FeatureCopy> = {
     title: "Automations",
     lede: "Follow-ups and card moves that run on their own.",
     intro: [
-      "Most deals are lost to silence, not to a no. MusterLog automations send the follow-up you would have meant to send, on time, every time. A stage rule runs when a card arrives in a stage: it can email the person after a wait, move the card on after a wait, or both.",
+      "Most deals are lost to silence, not to a no. MusterLog automations send the follow-up you would have meant to send, on time, every time. A stage rule runs when a card arrives in a stage: it can email the person after a timer, move the card on after a timer, or both.",
       "Webhook rules connect the rest of your tools. Point a contact form, a booking tool, or Zapier at MusterLog and every new enquiry becomes a card on your Sales or Onboarding board, with the person and company added for you. If the same person comes back, MusterLog adds a note to their open card instead of making a duplicate.",
     ],
     points: [
-      "Stage rules: send a letter, move the card, or both, after a wait of whole days and hours up to 90 days",
+      "Stage rules: send a letter, move the card, or both, on a timer of whole days and hours, up to 90 days",
       "Webhook rules: add a card from your website form, send a welcome letter, or both",
       "Repeat enquiries become notes on the open card, not duplicates",
       "Moving a card away cancels what was waiting for it",
