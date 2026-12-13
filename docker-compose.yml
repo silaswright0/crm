@@ -39,6 +39,7 @@ services:
       AUTH_URL: ${AUTH_URL:-}
       SECRETS_KEY: ${SECRETS_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      MARKETING_URL: ${MARKETING_URL:-}
       LEGAL_NAME: ${LEGAL_NAME:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       ONBOARDING_CALL_URL: ${ONBOARDING_CALL_URL:-}

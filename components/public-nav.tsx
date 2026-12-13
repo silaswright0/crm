@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { appHref } from "@/lib/site";
 
 export const publicFeatures = [
   { slug: "crm", label: "CRM" },
@@ -40,7 +41,7 @@ export function PublicNav({ current, login = true }: { current?: FeatureSlug; lo
       {login ? (
         <>
           <span className="mx-2 text-sign-muted/60">·</span>
-          <Link href="/login" className="hover:text-paper">
+          <Link href={appHref("/login")} className="hover:text-paper">
             Log in
           </Link>
         </>

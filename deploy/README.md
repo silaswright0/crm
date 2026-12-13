@@ -17,6 +17,18 @@ bash deploy/smoke.sh                  # HTTPS, health, headers, closed database 
 
 Later: `bash deploy/update.sh` ships a new version (backup, pull, rebuild, wait for healthy, smoke test), `bash deploy/backup.sh` dumps the database, and `bash deploy/restore.sh <dump>` puts one back. At boot the app prints a `[setup]` line in `docker compose logs web` for anything a public launch still needs (mail, Stripe, legal details).
 
+### A separate marketing domain
+
+To serve the public pages (home, features, pricing, help, privacy, terms) on the main domain while the app stays on its own, point the main domain and its `www.` at the server (two A records), then on the server:
+
+```bash
+echo 'MARKETING_URL=https://example.com' >> .env   # the app stays at APP_URL, e.g. https://crm.example.com
+sudo bash deploy/caddy.sh                           # adds the domain, and www. redirecting to it
+docker compose --profile guard up -d                # the app reads MARKETING_URL at start
+```
+
+The app then sends each page to its own host: public pages on the app host move to the main domain, sign-in and the app on the main domain move to the app host, and search engines are pointed at the main domain. Leave `MARKETING_URL` out and everything stays on `APP_URL`.
+
 The sections below explain each step and do the same things by hand.
 
 ## 1. Server, DNS, and firewall

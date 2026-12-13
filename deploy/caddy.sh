@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Points Caddy at the domain in .env (APP_URL) and reloads it. Caddy then gets the HTTPS certificate.
+# Points Caddy at the domains in .env and reloads it. Caddy then gets the HTTPS certificates.
+# APP_URL is the app (e.g. https://crm.example.com). MARKETING_URL, if set, is the marketing site
+# (e.g. https://example.com): it reaches the same app, and its www. name redirects to it.
 # Usage, from the project folder:  sudo bash deploy/caddy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,9 +14,31 @@ if [[ ! "$domain" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
   exit 1
 fi
 
+marketing_url=$(grep -E '^MARKETING_URL=' .env | tail -n 1 | cut -d= -f2- || true)
+marketing="${marketing_url#https://}"
+marketing="${marketing%%/*}"
+if [[ -n "$marketing_url" && ! "$marketing_url" =~ ^https:// ]]; then
+  echo "MARKETING_URL in .env must be https://your-domain, or left out" >&2
+  exit 1
+fi
+if [[ -n "$marketing" && ! "$marketing" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+  echo "MARKETING_URL in .env must be https://your-domain, or left out" >&2
+  exit 1
+fi
+
 mkdir -p /etc/caddy
-sed "s/{\$DOMAIN}/${domain}/" deploy/Caddyfile > /etc/caddy/Caddyfile
+{
+  sed "s/{\$DOMAIN}/${domain}/" deploy/Caddyfile
+  if [[ -n "$marketing" && "$marketing" != "$domain" ]]; then
+    printf '\n%s {\n\tencode gzip\n\treverse_proxy localhost:3000\n}\n' "$marketing"
+    # www. is only a redirect, and only when it is not already the marketing name itself.
+    [[ "$marketing" == www.* ]] || printf '\nwww.%s {\n\tredir https://%s{uri} permanent\n}\n' "$marketing" "$marketing"
+  fi
+} > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 systemctl enable --now caddy
 systemctl reload caddy
 echo "Caddy serves https://${domain} and proxies to the app on 127.0.0.1:3000."
+if [[ -n "$marketing" && "$marketing" != "$domain" ]]; then
+  echo "It also serves the marketing site at https://${marketing}, and sends www.${marketing#www.} there."
+fi

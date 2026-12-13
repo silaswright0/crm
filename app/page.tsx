@@ -7,6 +7,7 @@ import { PublicNav, featureHref } from "@/components/public-nav";
 import { buttonClass } from "@/components/ui";
 import { legalDetails } from "@/lib/legal";
 import { COMMON_QUESTIONS, PRO_MONTHLY } from "@/lib/plans";
+import { appHref } from "@/lib/site";
 import { workspaceContext } from "@/lib/session";
 
 type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -96,7 +97,7 @@ export default async function Home({ searchParams }: HomeProps) {
           <div className="order-last w-full sm:order-none sm:w-auto sm:flex-1 [&>nav]:justify-start sm:[&>nav]:justify-end">
             <PublicNav login={false} />
           </div>
-          <Link href="/login" className="shrink-0 border border-sign-muted/60 px-3 py-1.5 text-sm text-paper hover:border-paper">
+          <Link href={appHref("/login")} className="shrink-0 border border-sign-muted/60 px-3 py-1.5 text-sm text-paper hover:border-paper">
             Log in
           </Link>
         </div>
@@ -109,7 +110,7 @@ export default async function Home({ searchParams }: HomeProps) {
             is CA${PRO_MONTHLY} a month.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <Link href="/login?mode=signup" className="border-2 border-paper bg-paper px-5 py-2.5 text-sm font-medium text-sign hover:bg-transparent hover:text-paper">
+            <Link href={appHref("/login?mode=signup")} className="border-2 border-paper bg-paper px-5 py-2.5 text-sm font-medium text-sign hover:bg-transparent hover:text-paper">
               Start free
             </Link>
             <a href={callHref()} className="border-2 border-sign-muted/60 px-5 py-2.5 text-sm font-medium text-paper hover:border-paper">
@@ -118,7 +119,7 @@ export default async function Home({ searchParams }: HomeProps) {
           </div>
           <p className="mt-5 text-sm text-sign-muted">
             Moving from a spreadsheet or another CRM? Import it in minutes, or we&apos;ll do it with you on the call.{" "}
-            <Link href="/login" className="underline underline-offset-4 hover:text-paper">
+            <Link href={appHref("/login")} className="underline underline-offset-4 hover:text-paper">
               Already have a book? Log in
             </Link>
           </p>
@@ -238,13 +239,13 @@ export default async function Home({ searchParams }: HomeProps) {
             ))}
           </dl>
           <div className="mt-10 flex flex-wrap items-center gap-4">
-            <Link href="/login?mode=signup" className={`${buttonClass} inline-block`}>
+            <Link href={appHref("/login?mode=signup")} className={`${buttonClass} inline-block`}>
               Start free
             </Link>
             <a href={callHref()} className="text-sm text-lacquer underline underline-offset-2 hover:text-lacquer-deep">
               Book a free setup call
             </a>
-            <Link href="/login" className="text-sm text-muted underline underline-offset-2 hover:text-ink">
+            <Link href={appHref("/login")} className="text-sm text-muted underline underline-offset-2 hover:text-ink">
               Log in
             </Link>
           </div>

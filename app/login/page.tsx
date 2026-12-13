@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { login, signup } from "@/lib/actions";
 import { workspaceContext } from "@/lib/session";
+import { appUrl } from "@/lib/site";
 import { passwordResetAvailable } from "@/lib/system-mail";
 import { AuthFrame } from "@/components/auth-frame";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui";
@@ -29,7 +30,7 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
   const params = await searchParams;
   return {
     title: params.mode === "signup" ? "Open a workspace" : "Log in",
-    alternates: { canonical: "/login" },
+    alternates: { canonical: `${appUrl()}/login` },
     robots: { index: false, follow: true },
   };
 }

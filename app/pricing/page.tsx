@@ -5,6 +5,7 @@ import { PublicFooter } from "@/components/public-footer";
 import { PublicNav } from "@/components/public-nav";
 import { buttonClass } from "@/components/ui";
 import { COMMON_QUESTIONS, PLAN_ROWS, PRO_MONTHLY, PRO_YEARLY } from "@/lib/plans";
+import { appHref } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +65,7 @@ export default function PricingPage() {
             <h2 className="font-sign text-3xl tracking-[-0.03em]">Free</h2>
             <p className="mt-2 font-sign text-5xl tracking-[-0.04em]">CA$0</p>
             <p className="mt-2 text-sm text-muted">For as long as you like.</p>
-            <Link href="/login?mode=signup" className={`${buttonClass} mt-6 inline-block`}>
+            <Link href={appHref("/login?mode=signup")} className={`${buttonClass} mt-6 inline-block`}>
               Start free
             </Link>
           </div>
@@ -75,7 +76,7 @@ export default function PricingPage() {
               <span className="ml-2 font-sans text-base tracking-normal text-muted">a month</span>
             </p>
             <p className="mt-2 text-sm text-muted">Or CA${PRO_YEARLY} a year, about two months free.</p>
-            <Link href="/login?mode=signup" className={`${buttonClass} mt-6 inline-block`}>
+            <Link href={appHref("/login?mode=signup")} className={`${buttonClass} mt-6 inline-block`}>
               Start free, upgrade in Settings
             </Link>
           </div>

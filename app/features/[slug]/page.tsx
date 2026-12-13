@@ -7,6 +7,7 @@ import { auth } from "@/auth";
 import { PublicNav, publicFeatures, type FeatureSlug } from "@/components/public-nav";
 import { buttonClass } from "@/components/ui";
 import { PRO_MONTHLY } from "@/lib/plans";
+import { appHref } from "@/lib/site";
 import { db } from "@/lib/db";
 import { workspaces } from "@/lib/db/schema";
 
@@ -166,7 +167,7 @@ export default async function FeaturePage({ params }: { params: Promise<{ slug: 
             </p>
           ) : null}
           <div className="mt-8 flex flex-wrap items-center gap-4">
-            <Link href="/login?mode=signup" className={`${buttonClass} inline-block`}>
+            <Link href={appHref("/login?mode=signup")} className={`${buttonClass} inline-block`}>
               Start free
             </Link>
             <Link href={`/help/${feature.guide.slug}`} className="text-sm text-muted underline underline-offset-2 hover:text-ink">
