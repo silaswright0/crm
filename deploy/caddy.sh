@@ -38,6 +38,9 @@ id caddy >/dev/null 2>&1 && install -d -o caddy -g caddy -m 750 /var/log/caddy
   fi
 } > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# validate runs as root and opens the access log, so a first run leaves it owned by root, which
+# the caddy service user then cannot write: hand the folder back before reloading.
+id caddy >/dev/null 2>&1 && chown -R caddy:caddy /var/log/caddy
 systemctl enable --now caddy
 systemctl reload caddy
 echo "Caddy serves https://${domain} and proxies to the app on 127.0.0.1:3000."

@@ -97,7 +97,7 @@ export default async function MailPage({
             <ul className="divide-y divide-line border-y border-line">
               {syncs ? (
                 <li>
-                  <MailSync settingsLink provider={savedProvider} />
+                  <MailSync settingsLink providerKey={savedProvider?.key ?? null} />
                 </li>
               ) : null}
               {letters.length === 0 ? (
