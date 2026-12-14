@@ -203,12 +203,40 @@ export async function getMailAccount(workspaceId: string) {
   return row ?? null;
 }
 
-export async function listMessages(workspaceId: string, direction: "in" | "out") {
+export const MAIL_LIST_LIMIT = 100;
+
+/** The newest letters in a folder, without their bodies: the list only shows who, what, and when.
+ * Sent lists only letters the mail server accepted. */
+export async function listMessages(workspaceId: string, direction: "in" | "out", limit = MAIL_LIST_LIMIT) {
   return db
+    .select({
+      id: messages.id,
+      direction: messages.direction,
+      fromAddress: messages.fromAddress,
+      toAddress: messages.toAddress,
+      subject: messages.subject,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.workspaceId, workspaceId),
+        eq(messages.direction, direction),
+        direction === "out" ? eq(messages.delivered, true) : undefined,
+      ),
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(limit);
+}
+
+/** One letter with its body, for reading. */
+export async function getMessage(workspaceId: string, id: string) {
+  if (!isRecordId(id)) return null;
+  const [row] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.direction, direction)))
-    .orderBy(desc(messages.createdAt));
+    .where(and(eq(messages.workspaceId, workspaceId), eq(messages.id, id)));
+  return row ?? null;
 }
 
 export async function listMessagesForAddress(workspaceId: string, email: string) {

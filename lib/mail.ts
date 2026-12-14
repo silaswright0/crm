@@ -204,7 +204,8 @@ const RECENT = 80;
 const NEW_PER_FOLDER = 40;
 const SYNC_FRESH_MS = 60_000;
 
-type SyncResult = { ok: true } | { ok: false; problem: MailProblem | "read" };
+/** `added`: letters stored by this sync (0 when a recent sync was reused). */
+type SyncResult = { ok: true; added?: number } | { ok: false; problem: MailProblem | "read" };
 
 const syncedAt = new Map<string, number>();
 const syncing = new Map<string, Promise<SyncResult>>();
@@ -216,7 +217,7 @@ export function shownMailProblem(problem: MailProblem | "read") {
 
 export function syncMailbox(workspaceId: string): Promise<SyncResult> {
   const at = syncedAt.get(workspaceId) ?? 0;
-  if (Date.now() - at < SYNC_FRESH_MS) return Promise.resolve({ ok: true });
+  if (Date.now() - at < SYNC_FRESH_MS) return Promise.resolve({ ok: true, added: 0 });
   const current = syncing.get(workspaceId);
   if (current) return current;
   const run = syncMailboxNow(workspaceId)
@@ -252,11 +253,11 @@ async function syncMailboxNow(workspaceId: string): Promise<SyncResult> {
         null;
       const known = await knownExternalIds(workspaceId);
       const peopleByEmail = await peopleInBook(workspaceId);
-      await pullFolder(client.client, inbox, "in", workspaceId, account.fromAddress, known, peopleByEmail);
+      let added = await pullFolder(client.client, inbox, "in", workspaceId, account.fromAddress, known, peopleByEmail);
       if (sent) {
-        await pullFolder(client.client, sent, "out", workspaceId, account.fromAddress, known, peopleByEmail);
+        added += await pullFolder(client.client, sent, "out", workspaceId, account.fromAddress, known, peopleByEmail);
       }
-      return { ok: true };
+      return { ok: true, added };
     } finally {
       try {
         await client.client.logout();
@@ -464,19 +465,19 @@ async function pullFolder(
   peopleByEmail: Map<string, string>,
 ) {
   let lock: { release: () => void } | null = null;
+  let stored = 0;
   try {
     lock = await client.getMailboxLock(path);
   } catch (error) {
     console.error("mailbox folder skipped", error instanceof Error ? error.message : "unknown");
-    return;
+    return stored;
   }
 
   try {
     const box = client.mailbox;
-    if (!box || box.exists < 1) return;
+    if (!box || box.exists < 1) return stored;
     const start = Math.max(1, box.exists - (RECENT - 1));
     const listed = await client.fetchAll(`${start}:*`, { uid: true, envelope: true, internalDate: true });
-    let stored = 0;
     for (const item of [...listed].reverse()) {
       if (stored >= NEW_PER_FOLDER) break;
       const envelope = item.envelope;
@@ -505,6 +506,7 @@ async function pullFolder(
   } finally {
     lock.release();
   }
+  return stored;
 }
 
 async function storeLetter(input: {

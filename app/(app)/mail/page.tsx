@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { sendMail } from "@/lib/actions";
-import { getMailAccount, listMessages, listPeople } from "@/lib/db/queries";
-import { isMailProblem, mailDeliveryFor, mailProblems, shownMailProblem, syncMailbox } from "@/lib/mail";
+import { getMailAccount, getMessage, listMessages, listPeople } from "@/lib/db/queries";
+import { isMailProblem, mailDeliveryFor, mailProblems } from "@/lib/mail";
+import { MailSync } from "@/components/mail-sync";
 import { formatWhen } from "@/lib/format";
 import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
-import { AppPasswordHint, MailSetup } from "@/components/mail-setup";
+import { MailSetup } from "@/components/mail-setup";
 import { providerByKey, providerForHost } from "@/lib/mail-providers";
 import { PageHeader, buttonClass, fieldClass, labelClass } from "@/components/ui";
 
@@ -40,14 +41,13 @@ export default async function MailPage({
 
   const box = params.box === "sent" || params.box === "write" || params.box === "config" ? params.box : "inbox";
   const direction = box === "sent" ? "out" : "in";
-  const synced =
-    paid && (box === "inbox" || box === "sent") && !params.letter ? await syncMailbox(workspace.id) : { ok: true as const };
-  const mailboxNote = synced.ok ? null : shownMailProblem(synced.problem);
+  // The page draws what is saved straight away; new letters are fetched from the mailbox after it is on
+  // screen (MailSync), so a slow mail server never holds the page up.
+  const syncs = paid && (box === "inbox" || box === "sent") && !params.letter;
   const sendProblem = params.error && isMailProblem(params.error) ? mailProblems[params.error] : null;
-  const listed =
-    box === "write" || box === "config" ? [] : await listMessages(workspace.id, direction);
-  const letters = box === "sent" ? listed.filter((letter) => letter.delivered) : listed;
-  const open = letters.find((letter) => letter.id === params.letter) ?? letters[0] ?? null;
+  const letters = box === "write" || box === "config" ? [] : await listMessages(workspace.id, direction);
+  const openId = params.letter ?? letters[0]?.id ?? null;
+  const open = openId && box !== "write" && box !== "config" ? await getMessage(workspace.id, openId) : null;
   const people = box === "write" ? await listPeople(workspace.id) : [];
 
   return (
@@ -95,18 +95,12 @@ export default async function MailPage({
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[18rem_1fr]">
             <ul className="divide-y divide-line border-y border-line">
-              {mailboxNote ? (
-                <li className="py-4">
-                  <MailProblemNote problem={mailboxNote} />
-                  {!synced.ok ? <AppPasswordHint problem={synced.problem} provider={savedProvider} /> : null}
-                  {!synced.ok && (synced.problem === "password" || synced.problem === "second-factor") ? (
-                    <Link href="/mail?box=config" className="mt-2 inline-block text-sm text-lacquer underline underline-offset-2">
-                      Update the mailbox settings
-                    </Link>
-                  ) : null}
+              {syncs ? (
+                <li>
+                  <MailSync settingsLink provider={savedProvider} />
                 </li>
               ) : null}
-              {letters.length === 0 && !mailboxNote ? (
+              {letters.length === 0 ? (
                 <li className="py-4 text-sm text-muted">{box === "sent" ? "Nothing sent yet." : "The inbox is empty."}</li>
               ) : null}
               {letters.map((letter) => {

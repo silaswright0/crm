@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { moveCardFromForm, saveComment, toggleChecklist, updateCard } from "@/lib/actions";
 import { formatWhen, money } from "@/lib/format";
 import { getCard, listMessagesForAddress } from "@/lib/db/queries";
-import { shownMailProblem, syncMailbox } from "@/lib/mail";
+import { MailSync } from "@/components/mail-sync";
 import { requireWorkspace } from "@/lib/session";
 import { NextPanel, RecordFrame, Timeline } from "@/components/record";
 import { buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
@@ -17,8 +17,8 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
   const { card } = record;
   const dollars = card.valueCents == null ? "" : String(card.valueCents / 100);
   const paid = workspace.plan === "pro";
-  const mailbox = record.personEmail && paid ? await syncMailbox(workspace.id) : { ok: true as const };
-  const mailboxNote = mailbox.ok ? null : shownMailProblem(mailbox.problem);
+  // New letters are fetched after the page is drawn (MailSync), so the mail server never holds it up.
+  const syncs = Boolean(record.personEmail && paid);
   const letters = record.personEmail ? await listMessagesForAddress(workspace.id, record.personEmail) : [];
 
   return (
@@ -107,11 +107,7 @@ export default async function CardPage({ params }: { params: Promise<{ id: strin
             <h2 className="font-sign text-2xl">Mail</h2>
             {record.personEmail ? (
               <>
-                {mailboxNote ? (
-                  <p className="mt-3 text-sm leading-6 text-lacquer">
-                    <span className="font-medium">{mailboxNote.label}.</span> {mailboxNote.text}
-                  </p>
-                ) : null}
+                {syncs ? <MailSync /> : null}
                 {letters.length === 0 ? (
                   <p className="mt-3 text-sm text-muted">No letters with {record.personEmail} yet.</p>
                 ) : (
