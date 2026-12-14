@@ -1,3 +1,5 @@
+import { isStaging } from "@/lib/runtime";
+
 // Booked meetings from Calendly and Cal.com, turned into the plain contact a webhook rule takes
 // ({ email, name, note }). Both services post their own JSON shape to a webhook rule's link
 // (/api/hooks/<token>), which neither can send an Authorization header to. Anything else posted
@@ -91,6 +93,7 @@ const CALENDLY_API = "https://api.calendly.com";
 
 /** Subscribes a Calendly user's new bookings to `url`, using a personal access token that is not kept. */
 export async function subscribeCalendly(accessToken: string, url: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (isStaging()) return { ok: false, error: "Calendly is not connected from staging. Use the live site." };
   const headers = { authorization: `Bearer ${accessToken}`, "content-type": "application/json" };
   const signal = () => AbortSignal.timeout(10_000);
   try {

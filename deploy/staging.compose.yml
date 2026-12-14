@@ -1,0 +1,37 @@
+# Staging: one capped app container, no Postgres of its own (deploy/staging.sh). It uses a separate
+# database and login inside the live Postgres, which cannot open the live book. Run only through
+# deploy/staging.sh, which supplies LIVE_NETWORK and reads ../crm-staging/.env.
+name: crm-staging
+
+services:
+  web:
+    build: .
+    image: crm-staging-web
+    ports:
+      - "127.0.0.1:3001:3000"
+    # Measured: about 76 MB idle and 95 MB while serving pages. A 100 MB cap got it killed under
+    # load; 128 MB holds. The heap limit keeps Node from growing into the headroom.
+    mem_limit: 128m
+    memswap_limit: 128m
+    environment:
+      NODE_OPTIONS: --max-old-space-size=64
+      DB_POOL_MAX: "2"
+      STAGING: "1"
+      DATABASE_URL: postgres://musterlog_staging:${STAGING_DB_PASSWORD:?}@postgres:5432/musterlog_staging
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      SECRETS_KEY: ${SECRETS_KEY:?}
+      APP_URL: ${APP_URL:?}
+      LEGAL_NAME: ${LEGAL_NAME:-}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_MONTHLY: ${STRIPE_PRICE_MONTHLY:-}
+      STRIPE_PRICE_YEARLY: ${STRIPE_PRICE_YEARLY:-}
+    networks: [live]
+    restart: unless-stopped
+
+networks:
+  live:
+    external: true
+    name: ${LIVE_NETWORK:?}

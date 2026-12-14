@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { isStaging } from "@/lib/runtime";
 
 // Requests this server makes to an address a user typed in (a Slack, Teams, or webhook URL). Only
 // public HTTPS hosts are allowed, so a user cannot point the server at itself, Postgres, or the
@@ -80,6 +81,10 @@ export type PostResult = { ok: true } | { ok: false; error: string };
 export async function postJson(raw: string, body: unknown): Promise<PostResult> {
   const url = await publicHttpsUrl(raw);
   if (!url) return { ok: false, error: "The address is not a public https address." };
+  if (isStaging()) {
+    console.log(`[staging, post not sent] to=${url.hostname}`);
+    return { ok: true };
+  }
   try {
     const response = await fetch(url, {
       method: "POST",

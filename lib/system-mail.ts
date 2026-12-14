@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { isStaging } from "@/lib/runtime";
 
 // Mail this server sends about accounts (password resets), through the operator's own SMTP_* account.
 // Separate from lib/mail.ts, which sends a book's letters through that book's own mailbox.
@@ -16,6 +17,10 @@ export function passwordResetAvailable() {
 /** "sent": the mail server took it. "logged": local run without SMTP, printed to the server log.
  * "failed": not configured in production, or the mail server refused it. */
 export async function sendSystemMail(to: string, subject: string, text: string): Promise<"sent" | "logged" | "failed"> {
+  if (isStaging()) {
+    console.log(`[staging, system mail not sent] to=${to} subject=${subject}\n${text}`);
+    return "logged";
+  }
   if (!systemMailConfigured()) {
     if (process.env.NODE_ENV !== "production") {
       console.log(`[system mail, not sent: no SMTP_HOST] to=${to} subject=${subject}\n${text}`);

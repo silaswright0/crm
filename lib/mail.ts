@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { isStaging } from "@/lib/runtime";
 import { ImapFlow, type MessageEnvelopeObject } from "imapflow";
 import { simpleParser } from "mailparser";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -178,6 +179,10 @@ export async function deliverMail(
   if (!(await isPro(workspaceId))) return { ok: false, problem: "plan" };
   const account = await mailDeliveryFor(workspaceId);
   if (!account) return { ok: false, problem: "login" };
+  if (isStaging()) {
+    console.log(`[staging, letter not sent] to=${input.to} subject=${input.subject}`);
+    return { ok: true };
+  }
 
   const ready = await mailTransport(account);
   if (!ready.ok) return ready;

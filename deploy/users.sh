@@ -195,7 +195,9 @@ app_logs() {
   [[ "$1" =~ ^[0-9]+(min|h|d)$ ]] || { echo "Give a span like 30min, 6h or 3d" >&2; exit 1; }
   if [[ "$(docker info --format '{{.LoggingDriver}}')" == journald ]]; then
     local since="${1/min/ min}"; since="${since/h/ hours}"; since="${since/d/ days}"
-    journalctl COM_DOCKER_COMPOSE_SERVICE=web --since "$since ago" --follow -o short-iso
+    # By container name too: a staging copy on this server (deploy/staging.sh) also has a "web".
+    local name; name=$(docker compose ps -a --format '{{.Name}}' web 2>/dev/null | head -n 1)
+    journalctl COM_DOCKER_COMPOSE_SERVICE=web ${name:+CONTAINER_NAME=$name} --since "$since ago" --follow -o short-iso
   else
     docker compose logs --since "$1" --follow --timestamps web
   fi

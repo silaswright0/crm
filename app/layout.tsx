@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, IBM_Plex_Mono, Public_Sans } from "next/font/google";
+import { isStaging } from "@/lib/runtime";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, indexable, siteUrl } from "@/lib/site";
 import "./globals.css";
 
@@ -34,7 +35,14 @@ export function generateMetadata(): Metadata {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${sign.variable} ${mono.variable} h-full antialiased`}>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        {isStaging() ? (
+          <p className="bg-caution px-4 py-1 text-center font-mono text-[11px] text-caution-ink">
+            Staging: a test copy. Mail and posts are not sent; data here is not the live book.
+          </p>
+        ) : null}
+        {children}
+      </body>
     </html>
   );
 }

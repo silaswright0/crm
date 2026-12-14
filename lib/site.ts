@@ -33,6 +33,7 @@ export function appHref(path: string) {
 
 /** Only a production site on https asks to be indexed; local runs and previews stay out of search. */
 export function indexable() {
+  if (process.env.STAGING === "1" || process.env.STAGING === "true") return false;
   return process.env.NODE_ENV === "production" && siteUrl().startsWith("https://");
 }
 

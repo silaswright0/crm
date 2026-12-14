@@ -167,12 +167,39 @@ sudo bash deploy/logging.sh
 sudo bash deploy/caddy.sh             # starts Caddy's access log
 ```
 
-- **App, Postgres and disk-guard** log to the systemd journal, so the log survives `update.sh` replacing the container. The journal keeps 14 days, uses at most 1 GB, and always leaves 2 GB of disk free. Read it with `bash deploy/users.sh logs 3d` or `journalctl COM_DOCKER_COMPOSE_SERVICE=web --since "3 days ago"`. `docker compose logs web` still works, but only back to the container's last start.
+- **App, Postgres and disk-guard** log to the systemd journal, so the log survives `update.sh` replacing the container. The journal keeps 14 days, uses at most 1 GB, and always leaves 2 GB of disk free. Read it with `bash deploy/users.sh logs 3d` or `journalctl CONTAINER_NAME=crm-web-1 --since "3 days ago"`. `docker compose logs web` still works, but only back to the container's last start.
 - **Caddy** writes one JSON line per request to `/var/log/caddy/access.log`, rolled at 50 MB and kept 14 days (at most 10 files). It leaves out IP addresses, headers, query strings and reset-link tokens. `bash deploy/users.sh requests 24` sums it up: traffic per site and status, busiest pages, server errors, slow requests.
 
 Two weeks matches the privacy policy's "short-lived logs". Change the retention in `deploy/logging.sh` and `deploy/Caddyfile` if that changes.
 
 `bash deploy/users.sh` also reports on accounts, read-only: signups, active workspaces, one account's book, and the automation queue. Run it with no argument for the overview, or `help` for the list.
+
+## Staging
+
+A small, temporary test copy on the same server, for trying a branch before it goes live: one app container (`deploy/staging.compose.yml`) on `127.0.0.1:3001`, capped at 128 MB of memory (about 76 MB idle, 95–100 MB while in use; a 100 MB cap got it killed under load). It has no Postgres of its own: its data is a separate database, `musterlog_staging`, inside the live Postgres, under its own login, which cannot connect to the live book's database or any other. Its code is in `../crm-staging`, a git worktree of this folder (not a second clone). `STAGING=1` in its settings means **nothing leaves it**: book letters, account emails, digests, Slack/Teams/webhook posts go to its log instead, Calendly cannot be connected, search engines are told to stay out, a yellow strip says "Staging", and any book can be switched to Pro without paying. Caddy puts it behind a password (user `staging`), except the booking-webhook, calendar-feed and health links, which carry their own token.
+
+Once, from `~/crm`:
+
+```bash
+bash deploy/staging.sh setup      # asks for the address (staging.<your domain>), prints the password once
+# add an A record for that address pointing at this server, then:
+sudo bash deploy/caddy.sh
+bash deploy/staging.sh deploy
+```
+
+Then:
+
+```bash
+bash deploy/staging.sh deploy my-branch   # any branch pushed to GitHub; default main
+bash deploy/staging.sh status
+bash deploy/staging.sh logs 6h
+bash deploy/staging.sh stop               # frees its memory; data stays
+bash deploy/staging.sh reset              # wipes its data
+bash deploy/staging.sh down               # between tests: no container, data or image left; deploy brings it back
+bash deploy/staging.sh remove             # retire it; then sudo bash deploy/caddy.sh
+```
+
+Down, it uses no memory and no disk beyond its settings and code folder (~10 MB). Up, its data is a few MB, plus its app image (~100–150 MB on top of what live already shares). It starts empty: sign up there with a test address. It is not in the nightly backup (`backup.sh` dumps only the live book). Building it uses the same memory as a live build for a few minutes, so deploy it when the server is otherwise quiet. Its settings, with their own secrets, are in `../crm-staging/.env`; mail is left out on purpose, and Stripe is too (add Stripe *test* keys there to try payments).
 
 ## Limits
 

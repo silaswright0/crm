@@ -15,10 +15,12 @@ host="${authority%%:*}"
 fails=0
 check() { if eval "$2"; then printf '  ok    %s\n' "$1"; else printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); fi; }
 code() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$base$1"; }
+# Follows redirects: with a separate marketing site, the app host sends /privacy and /terms there.
+final_code() { curl -sL -o /dev/null -w '%{http_code}' --max-time 15 "$base$1"; }
 
 check "health answers 200"                  '[[ "$(code /api/health)" == 200 ]]'
 check "login page answers 200"              '[[ "$(code /login)" == 200 ]]'
-check "privacy and terms answer 200"        '[[ "$(code /privacy)" == 200 && "$(code /terms)" == 200 ]]'
+check "privacy and terms answer 200"        '[[ "$(final_code /privacy)" == 200 && "$(final_code /terms)" == 200 ]]'
 check "http redirects to https"             '[[ "$(curl -s -o /dev/null -w "%{redirect_url}" --max-time 15 "http://$host/")" == https://* ]]'
 # shellcheck disable=SC2034 # read by the checks below, through eval
 headers=$(curl -sI --max-time 15 "$base/login")
