@@ -1,4 +1,31 @@
+# Access log for every site below: one JSON line per request, rolled at 50 MB and kept 14 days.
+# It leaves out what could identify a person or open an account: client IP addresses, all request
+# headers (cookies, sign-in tokens, referrers), query strings (search terms, sign-in codes), and the
+# token in a password reset link.
+(access_log) {
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 336h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers delete
+				request>tls delete
+				resp_headers delete
+				request>uri regexp "^(/reset/)[^?]*|\?.*$" "$1"
+			}
+		}
+	}
+}
+
 {$DOMAIN} {
+	import access_log
 	encode gzip
 	reverse_proxy localhost:3000
 }

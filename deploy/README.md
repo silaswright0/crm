@@ -7,7 +7,7 @@ One Vultr server runs the web app and Postgres together with Docker Compose, and
 With the server created and an A record pointing at it (section 1), from the project folder on the server:
 
 ```bash
-sudo bash deploy/setup-server.sh      # updates, swap, firewall, Docker, Caddy (safe to re-run)
+sudo bash deploy/setup-server.sh      # updates, swap, firewall, Docker, Caddy, log limits (safe to re-run)
 bash deploy/init-env.sh               # writes .env with fresh secrets; then fill in legal, mail, Stripe
 bash deploy/preflight.sh              # checks settings, DNS, mail ports, Compose; changes nothing
 sudo bash deploy/caddy.sh             # HTTPS for the domain in APP_URL
@@ -110,7 +110,7 @@ docker compose --profile guard up -d --build
 
 The web container applies any new SQL files in `drizzle/` on boot, then listens on `127.0.0.1:3000`. If a required setting is missing, it exits and the reason is the last line of `docker compose logs web` (and `docker compose ps` shows `web` as healthy once `/api/health` answers).
 
-`--profile guard` also starts `disk-guard`. It watches free space on the database disk. When less than 1 GB is free, it stops the app, then asks Postgres to shut down while there is still room to finish its checkpoint. The containers stay stopped (`restart: unless-stopped` does not bring them back). Free some disk, then start again with the same command. Set `DISK_FREE_MIN_BYTES` in `.env` to change the cutoff. The guard mounts the Docker socket, so it can stop containers on this machine; it is not published to the internet. Container logs are capped at 30 MB each so the logs themselves do not fill the disk.
+`--profile guard` also starts `disk-guard`. It watches free space on the database disk. When less than 1 GB is free, it stops the app, then asks Postgres to shut down while there is still room to finish its checkpoint. The containers stay stopped (`restart: unless-stopped` does not bring them back). Free some disk, then start again with the same command. Set `DISK_FREE_MIN_BYTES` in `.env` to change the cutoff. The guard mounts the Docker socket, so it can stop containers on this machine; it is not published to the internet. Logs are capped too, so they cannot fill the disk (see Logs below).
 
 ## 5. HTTPS with Caddy
 
@@ -157,6 +157,22 @@ Copy dumps off the server too (for example to Vultr Object Storage): a backup on
 ```bash
 bash deploy/restore.sh deploy/backups/musterlog-YYYY-MM-DDTHHMMSSZ.dump
 ```
+
+## Logs
+
+`setup-server.sh` runs `deploy/logging.sh`, which keeps two weeks of logs and caps their size. On a server set up before it existed, run it once (it restarts Docker, so the app is down for a few seconds):
+
+```bash
+sudo bash deploy/logging.sh
+sudo bash deploy/caddy.sh             # starts Caddy's access log
+```
+
+- **App, Postgres and disk-guard** log to the systemd journal, so the log survives `update.sh` replacing the container. The journal keeps 14 days, uses at most 1 GB, and always leaves 2 GB of disk free. Read it with `bash deploy/users.sh logs 3d` or `journalctl COM_DOCKER_COMPOSE_SERVICE=web --since "3 days ago"`. `docker compose logs web` still works, but only back to the container's last start.
+- **Caddy** writes one JSON line per request to `/var/log/caddy/access.log`, rolled at 50 MB and kept 14 days (at most 10 files). It leaves out IP addresses, headers, query strings and reset-link tokens. `bash deploy/users.sh requests 24` sums it up: traffic per site and status, busiest pages, server errors, slow requests.
+
+Two weeks matches the privacy policy's "short-lived logs". Change the retention in `deploy/logging.sh` and `deploy/Caddyfile` if that changes.
+
+`bash deploy/users.sh` also reports on accounts, read-only: signups, active workspaces, one account's book, and the automation queue. Run it with no argument for the overview, or `help` for the list.
 
 ## Limits
 

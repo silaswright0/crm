@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if [[ "$(docker info --format '{{.LoggingDriver}}')" != journald ]]; then
+  echo "Logs are not kept across deploys yet, and nothing caps them. Run once:  sudo bash deploy/logging.sh" >&2
+fi
+
 echo "== Backup"
 bash deploy/backup.sh
 

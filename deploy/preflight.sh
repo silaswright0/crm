@@ -96,6 +96,9 @@ probe imap.gmail.com 993 && ok "books' inboxes: IMAP 993 is open" || warn "IMAP 
 echo "Docker"
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   docker compose config -q && ok "docker-compose.yml is valid with this .env" || fail "docker compose config failed"
+  [[ "$(docker info --format '{{.LoggingDriver}}' 2>/dev/null)" == journald ]] \
+    && ok "container logs go to the journal (kept 14 days, capped)" \
+    || warn "container logs are not capped or kept across deploys: sudo bash deploy/logging.sh"
 else
   fail "Docker with the compose plugin is not installed (sudo bash deploy/setup-server.sh)"
 fi

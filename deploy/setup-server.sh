@@ -12,7 +12,7 @@ step() { printf '\n== %s\n' "$1"; }
 
 step "Security updates install themselves"
 apt-get update -y
-DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades ca-certificates curl gnupg netcat-openbsd postgresql-client
+DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades ca-certificates curl gnupg netcat-openbsd postgresql-client jq
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 step "Swap (so the Docker build fits in 2 GB of memory)"
@@ -56,6 +56,9 @@ else
   apt-get update -y
   apt-get install -y caddy
 fi
+
+step "Logs: kept 14 days, capped at 1 GB"
+bash "$(dirname "$0")/logging.sh"
 
 step "Done"
 cat <<'NEXT'

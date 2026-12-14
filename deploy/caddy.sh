@@ -27,10 +27,12 @@ if [[ -n "$marketing" && ! "$marketing" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; th
 fi
 
 mkdir -p /etc/caddy
+# The access log's folder (deploy/logging.sh makes it too): Caddy will not start without it.
+id caddy >/dev/null 2>&1 && install -d -o caddy -g caddy -m 750 /var/log/caddy
 {
   sed "s/{\$DOMAIN}/${domain}/" deploy/Caddyfile
   if [[ -n "$marketing" && "$marketing" != "$domain" ]]; then
-    printf '\n%s {\n\tencode gzip\n\treverse_proxy localhost:3000\n}\n' "$marketing"
+    printf '\n%s {\n\timport access_log\n\tencode gzip\n\treverse_proxy localhost:3000\n}\n' "$marketing"
     # www. is only a redirect, and only when it is not already the marketing name itself.
     [[ "$marketing" == www.* ]] || printf '\nwww.%s {\n\tredir https://%s{uri} permanent\n}\n' "$marketing" "$marketing"
   fi
