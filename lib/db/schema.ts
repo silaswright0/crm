@@ -318,3 +318,38 @@ export const apiKeys = pgTable("api_keys", {
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/** Quiet-deal digests: see lib/notify.ts. target is sealed (lib/secret-box.ts); email uses the user's own address. */
+export const notificationSubscriptions = pgTable("notification_subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  channel: text("channel").notNull().$type<"email" | "slack" | "teams" | "webhook">(),
+  target: text("target").notNull().default(""),
+  targetHint: text("target_hint").notNull().default(""),
+  hour: integer("hour").notNull().default(8),
+  timeZone: text("time_zone").notNull().default("America/Toronto"),
+  /** Sunday = 1 through Saturday = 64. */
+  weekdays: integer("weekdays").notNull().default(62),
+  quietDays: integer("quiet_days").notNull().default(7),
+  lastSentOn: date("last_sent_on"),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** A private iCalendar link of open next steps: see lib/calendar-feed.ts. */
+export const calendarFeeds = pgTable("calendar_feeds", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

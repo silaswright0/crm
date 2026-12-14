@@ -107,6 +107,13 @@ export default async function AutomationsPage({
                           <p className="break-all font-mono text-[11px]">{`Authorization: Bearer ${issued.token}`}</p>
                           <CopyButton value={issued.token} label="Copy token" />
                         </div>
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="break-all font-mono text-[11px]">{`${hookEndpoint()}/${issued.token}`}</p>
+                          <CopyButton value={`${hookEndpoint()}/${issued.token}`} label="Copy link" />
+                        </div>
+                        <p className="text-[11px] text-muted">
+                          Or post to this link with no header, for tools that cannot send one: Calendly, Cal.com, and simple form services.
+                        </p>
                         <p className="text-[11px] text-lacquer">Copy this token now. It is not shown again.</p>
                         <ForgetIssuedToken kind="hook" />
                       </>

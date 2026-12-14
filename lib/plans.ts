@@ -9,6 +9,8 @@ export const PLAN_ROWS: { feature: string; free: boolean; pro: boolean }[] = [
   { feature: "People and organizations, unlimited", free: true, pro: true },
   { feature: "Import from spreadsheets, other CRMs, and phones", free: true, pro: true },
   { feature: "Quiet-deal alerts and next actions", free: true, pro: true },
+  { feature: "Daily quiet-deal email and a calendar feed of next steps", free: true, pro: true },
+  { feature: "Digests to Slack, Teams, and webhooks; Calendly and Cal.com bookings", free: false, pro: true },
   { feature: "Mail from your own inbox", free: false, pro: true },
   { feature: "Follow-up automations and website webhooks", free: false, pro: true },
   { feature: "AI assistant (MCP) and REST API", free: false, pro: true },

@@ -1,7 +1,7 @@
 # Access log for every site below: one JSON line per request, rolled at 50 MB and kept 14 days.
 # It leaves out what could identify a person or open an account: client IP addresses, all request
 # headers (cookies, sign-in tokens, referrers), query strings (search terms, sign-in codes), and the
-# token in a password reset link.
+# tokens in password reset, calendar feed, and webhook links.
 (access_log) {
 	log {
 		output file /var/log/caddy/access.log {
@@ -18,7 +18,7 @@
 				request>headers delete
 				request>tls delete
 				resp_headers delete
-				request>uri regexp "^(/reset/)[^?]*|\?.*$" "$1"
+				request>uri regexp "^(/reset/|/api/calendar/|/api/hooks/)[^?]*|\?.*$" "$1"
 			}
 		}
 	}

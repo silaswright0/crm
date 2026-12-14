@@ -155,6 +155,8 @@ export async function enqueueWebhook(token: string, payload: unknown) {
   };
 }
 
+const DIGEST_TICK_MS = 10 * 60 * 1000;
+
 export function startSchedule() {
   const flag = globalThis as { musterSchedule?: boolean };
   if (flag.musterSchedule) return;
@@ -163,6 +165,21 @@ export function startSchedule() {
   setInterval(() => {
     void dispatchDue();
   }, HOUR_MS);
+  // Digests go out at the hour each person picked, so they are checked more often than letters.
+  void dispatchDigestsSafely();
+  setInterval(() => {
+    void dispatchDigestsSafely();
+  }, DIGEST_TICK_MS);
+}
+
+async function dispatchDigestsSafely() {
+  try {
+    // notify.ts reaches the database and mail; loaded here so importing this module stays light.
+    const { dispatchDigests } = await import("@/lib/notify");
+    await dispatchDigests();
+  } catch (error) {
+    console.error("digest dispatch failed", error instanceof Error ? error.message : "unknown");
+  }
 }
 
 async function dispatchDue() {

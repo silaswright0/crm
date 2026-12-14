@@ -25,7 +25,10 @@ const desks = [
   { href: "/developers", label: "API" },
 ];
 
-const settings = [{ href: "/settings", label: "Settings" }];
+const settings = [
+  { href: "/integrations", label: "Integrations" },
+  { href: "/settings", label: "Settings" },
+];
 const preview = [{ href: "/preview", label: "Preview" }];
 
 function NavLinks({

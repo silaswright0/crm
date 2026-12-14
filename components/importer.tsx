@@ -28,6 +28,7 @@ import {
 import { dealBoard, guessStage, normalizeRow, resolveStage, stageKey, type StageOption, type UnifiedRow } from "@/lib/import-deals";
 import { decodeText, parseByName, parseText, toTable, type Sheet } from "@/lib/import-parse";
 import { parseXlsx } from "@/lib/import-xlsx";
+import { readFromCrm } from "@/lib/integration-actions";
 import { money } from "@/lib/format";
 import type { PipelineKind } from "@/lib/types";
 import { buttonClass, fieldClass, ghostClass, kickerClass, labelClass, tableHeadClass } from "@/components/ui";
@@ -111,6 +112,13 @@ export function Importer({ stages, board }: { stages: StageOption[]; board: Pipe
       error={error}
       reading={reading}
       onFile={(file) => open(async () => ({ name: file.name, sheet: await readFile(file) }))}
+      onCrm={(crm, token) =>
+        open(async () => {
+          const result = await readFromCrm(crm, token);
+          if (!result.ok) throw new Error(result.error);
+          return { name: `${result.sheet.format} (${result.counts.people} people, ${result.counts.organizations} organizations, ${result.counts.deals} deals)`, sheet: result.sheet };
+        })
+      }
       onPaste={(text) =>
         open(async () => ({
           name: "",
@@ -121,10 +129,30 @@ export function Importer({ stages, board }: { stages: StageOption[]; board: Pipe
   );
 }
 
-function Choose({ error, reading, onFile, onPaste }: { error: string | null; reading: boolean; onFile: (file: File) => void; onPaste: (text: string) => void }) {
+const CRM_HELP = {
+  pipedrive: "In Pipedrive: your avatar → Personal preferences → API → copy your personal API token.",
+  hubspot:
+    "In HubSpot: Settings → Integrations → Private apps (or Development → Legacy apps) → create an app with read access to contacts, companies, and deals → copy its access token.",
+} as const;
+
+function Choose({
+  error,
+  reading,
+  onFile,
+  onPaste,
+  onCrm,
+}: {
+  error: string | null;
+  reading: boolean;
+  onFile: (file: File) => void;
+  onPaste: (text: string) => void;
+  onCrm: (crm: "pipedrive" | "hubspot", token: string) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [pasted, setPasted] = useState("");
+  const [crm, setCrm] = useState<"pipedrive" | "hubspot">("pipedrive");
+  const [crmToken, setCrmToken] = useState("");
 
   return (
     <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
@@ -178,6 +206,52 @@ function Choose({ error, reading, onFile, onPaste }: { error: string | null; rea
           </button>
         </div>
 
+        <form
+          id="from-crm"
+          className="border border-line bg-paper-2 p-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onCrm(crm, crmToken);
+            setCrmToken("");
+          }}
+        >
+          <p className={kickerClass}>Or read straight from another CRM</p>
+          <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="CRM">
+            {(["pipedrive", "hubspot"] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="radio"
+                aria-checked={crm === option}
+                onClick={() => setCrm(option)}
+                className={`border px-3 py-1.5 text-sm ${crm === option ? "border-ink bg-paper text-ink" : "border-line text-muted hover:text-ink"}`}
+              >
+                {option === "pipedrive" ? "Pipedrive" : "HubSpot"}
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-sm leading-6 text-muted">{CRM_HELP[crm]}</p>
+          <label htmlFor="crm-token" className={`${labelClass} mt-3`}>
+            {crm === "pipedrive" ? "Pipedrive API token" : "HubSpot access token"}
+          </label>
+          <input
+            id="crm-token"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={crmToken}
+            onChange={(event) => setCrmToken(event.target.value)}
+            className={`${fieldClass} font-mono text-xs`}
+          />
+          <button type="submit" disabled={!crmToken.trim() || reading} className={`${ghostClass} mt-2`}>
+            {reading ? "Reading…" : `Read from ${crm === "pipedrive" ? "Pipedrive" : "HubSpot"}`}
+          </button>
+          <p className="mt-2 text-[11px] leading-5 text-muted">
+            The token is used once to read people, organizations, deals, and stages. It is not saved, and nothing is written back. You see a
+            preview before anything is imported.
+          </p>
+        </form>
+
         {error ? (
           <p role="alert" className="border-l-2 border-lacquer pl-3 text-sm text-lacquer">
             {error}
@@ -189,7 +263,11 @@ function Choose({ error, reading, onFile, onPaste }: { error: string | null; rea
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>Excel, Google Sheets, Numbers: use the file as is (.xlsx), or File → Download / Export → CSV.</li>
             <li>Google Contacts: Export → Google CSV. iPhone or Mac Contacts: select contacts → Export vCard.</li>
-            <li>Pipedrive, HubSpot, Salesforce: export deals (or opportunities) to CSV; people and companies come with them.</li>
+            <li>Pipedrive, HubSpot: read them straight above, or export deals to CSV; people and companies come with them.</li>
+            <li>
+              Salesforce: run an Opportunities report with Account Name, Opportunity Name, Amount, Stage, Close Date, and the contact&apos;s name and
+              email, then Export → Details Only → CSV. Contacts and Accounts exports work too.
+            </li>
             <li>Outlook and LinkedIn: their contacts export to CSV works as it comes.</li>
             <li>Another MusterLog book: Settings → Download my data gives JSON this page reads, deals and all.</li>
           </ul>

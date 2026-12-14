@@ -70,6 +70,12 @@ export default function PrivacyPage() {
           <li>Stripe, for subscription payments.</li>
           <li>Our email delivery provider, for account emails such as password resets.</li>
           <li>The mail provider you connect (for example Gmail or iCloud), when MusterLog sends or reads mail for you.</li>
+          <li>
+            Services you choose to connect: the Slack, Microsoft Teams, or webhook address a quiet-deal digest goes to (deal, organization, and
+            stage names), the calendar app that reads your next-steps link, and the booking page (Calendly or Cal.com) that sends us new
+            bookings. When you import from another CRM such as Pipedrive or HubSpot, we read your data with the token you give us and do not
+            keep the token.
+          </li>
         </ul>
         <p>Data processed outside Canada may be accessible to authorities there under local law.</p>
       </Section>
