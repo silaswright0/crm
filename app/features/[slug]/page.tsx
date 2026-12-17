@@ -40,7 +40,7 @@ const copy: Record<FeatureSlug, FeatureCopy> = {
     lede: "Write the follow-up where the deal already lives.",
     intro: [
       "Switching between your inbox and your CRM is how replies get missed. Connect your own mailbox to MusterLog and write to a client straight from their card, from your own address, through your own provider.",
-      "Letters with each person land on their timeline, beside their deals, so the history is there when you write. Connect the AI assistant and it can go further: list everyone waiting on a reply, longest wait first, and read the conversation with quoted history trimmed before drafting your answer.",
+      "Letters with each person land on their timeline, beside their deals, so the history is there when you write. Connect your own AI assistant over MCP and it can go further: list everyone waiting on a reply, longest wait first, and read the conversation with quoted history trimmed before drafting your answer.",
     ],
     points: [
       "Send from your own address: Gmail, Google Workspace, iCloud, Fastmail, Yahoo, Zoho, and other SMTP providers",
@@ -69,9 +69,9 @@ const copy: Record<FeatureSlug, FeatureCopy> = {
   },
   mcp: {
     title: "MCP",
-    lede: "Ask an assistant to manage deals, mail, and automations.",
+    lede: "Connect the AI assistant you already use to your deals, mail, and automations.",
     intro: [
-      "MusterLog includes an MCP server, the open standard AI assistants such as Claude use to work with other tools. Connect it once and your assistant can work in the same book you use: look someone up, read the conversation before you reply, log a call, or move a deal.",
+      "MusterLog includes an MCP server, the open standard AI assistants such as Claude use to work with other tools. MusterLog has no AI of its own: you bring the assistant, with your own account for it. Connect it once and it can work in the same book you use: look someone up, read the conversation before you reply, log a call, or move a deal.",
       "The assistant only sees your book, and only while its token is valid. Before writing to someone it can pull the whole context in one step: the person, their company, open deals, recent letters with quotes trimmed, and anything already scheduled to them.",
     ],
     points: [
@@ -79,7 +79,7 @@ const copy: Record<FeatureSlug, FeatureCopy> = {
       "Draft and send follow-ups from your own mailbox, with the conversation already read",
       "Add people, cards, notes, and next actions by asking",
       "Create stage and webhook automations in plain words",
-      "Works with Claude and any assistant that supports MCP; a REST API is there for your own code",
+      "Works with Claude and any other assistant that supports MCP (you need your own account for it); a REST API is there for your own code",
     ],
     guide: { slug: "mcp", label: "Connecting an assistant" },
   },

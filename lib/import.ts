@@ -1,10 +1,21 @@
 // Writes one batch of imported rows to a book. The import page parses the file and sends rows in batches;
 // every row is normalized again here, matched against what the book already has, and written in one
 // transaction per batch, so a failed batch leaves nothing half-written.
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { activities, cards, checklistItems, imports, nextActions, organizations, people, pipelines, stages } from "@/lib/db/schema";
-import { normalizeRow, resolveStage, type DealPart, type OrganizationPart, type StageOption, type UnifiedRow } from "@/lib/import-deals";
+import {
+  MAX_NEW_STAGES,
+  newStageName,
+  newStageValue,
+  normalizeRow,
+  resolveStage,
+  stageKey,
+  type DealPart,
+  type OrganizationPart,
+  type StageOption,
+  type UnifiedRow,
+} from "@/lib/import-deals";
 import { ONBOARDING_STEPS } from "@/lib/pipelines";
 import type { PipelineKind } from "@/lib/types";
 import {
@@ -13,6 +24,7 @@ import {
   companyDomain,
   addBookSummaries,
   emptyBookSummary,
+  normalizeHeader,
   readSummary,
   type BookSummary,
   type DuplicateMode,
@@ -57,7 +69,13 @@ function noteBody(note: string) {
 
 // The one import page ------------------------------------------------------------------------
 
-export type DealOptions = { board: PipelineKind; stageMap: Record<string, string> };
+export type DealOptions = {
+  board: PipelineKind;
+  stageMap: Record<string, string>;
+  /** "Use the stages from your file": the board's open stages become these, in this order, when the
+   * board has no deals. Otherwise the names are added as new stages instead. */
+  layout?: string[] | null;
+};
 export type BookImportOptions = ImportOptions & { deals: DealOptions | null; importId?: string | null };
 
 type Counts = BookSummary["people"];
@@ -73,6 +91,180 @@ function count(counts: Counts, changed: boolean) {
   else counts.unchanged += 1;
 }
 
+/** Lays out a board from the file: its open stages become `layout`, in that order, before Won and
+ * Lost. Only on a board with no deals; the first batch of an import does it, later batches find it
+ * done. Stages kept by name keep their ids; an open stage the file does not name is removed, unless
+ * an automation points at it (then it stays, after the file's). The board as it was is saved on the
+ * import for undo. Returns the matching for the layout's names (and blank stages, to the first one).
+ * On a board that has deals, nothing is removed: the names come back as "new stage" picks. */
+async function layOutBoard(
+  workspaceId: string,
+  importId: string | null,
+  board: PipelineKind,
+  layout: string[],
+  existing: (StageOption & { pipelineId: string })[],
+): Promise<Record<string, string>> {
+  const asNew = () => Object.fromEntries(layout.map((name) => [stageKey(board, name), newStageValue(name)]));
+  const found = () => {
+    const own = existing.filter((stage) => stage.board === board);
+    const picks: Record<string, string> = {};
+    for (const name of layout) {
+      const same = own.find((stage) => normalizeHeader(stage.name) === normalizeHeader(name));
+      if (same) picks[stageKey(board, name)] = same.id;
+    }
+    const first = own.find((stage) => normalizeHeader(stage.name) === normalizeHeader(layout[0]));
+    if (first) picks[stageKey(board, "")] = first.id;
+    return picks;
+  };
+  if (!importId) return asNew();
+
+  let fallBack = false;
+  await db.transaction(async (tx) => {
+    const [record] = await tx.select({ boardBefore: imports.boardBefore }).from(imports).where(eq(imports.id, importId)).for("update");
+    const [pipeline] = await tx
+      .select({ id: pipelines.id })
+      .from(pipelines)
+      .where(and(eq(pipelines.workspaceId, workspaceId), eq(pipelines.kind, board)));
+    if (!record || !pipeline) {
+      fallBack = true;
+      return;
+    }
+    // An earlier batch of this import laid it out already: only the matching is needed.
+    if (record.boardBefore?.pipelineId === pipeline.id) return;
+    const current = await tx
+      .select({ id: stages.id, name: stages.name, position: stages.position, kind: stages.kind })
+      .from(stages)
+      .where(eq(stages.pipelineId, pipeline.id))
+      .orderBy(asc(stages.position))
+      .for("update");
+    const [deals] = await tx.select({ n: sql<number>`count(*)::int` }).from(cards).where(eq(cards.pipelineId, pipeline.id));
+    if ((deals?.n ?? 0) > 0) {
+      fallBack = true;
+      return;
+    }
+
+    const open = current.filter((stage) => stage.kind === "open");
+    const closing = current.filter((stage) => stage.kind !== "open");
+    const referenced = new Set(
+      rowsOf<{ id: string }>(
+        await tx.execute(sql`
+          select s.id from stages s
+          where s.pipeline_id = ${pipeline.id}
+            and exists (select 1 from automations a where a.stage_id = s.id or a.move_to_stage_id = s.id or a.card_stage_id = s.id)
+        `),
+      ).map((row) => row.id),
+    );
+
+    const order: string[] = [];
+    const used = new Set<string>();
+    for (const name of layout) {
+      const same = open.find((stage) => !used.has(stage.id) && normalizeHeader(stage.name) === normalizeHeader(name));
+      if (same) {
+        used.add(same.id);
+        order.push(same.id);
+        continue;
+      }
+      const [created] = await tx
+        .insert(stages)
+        // Placed past the end for now; every position is set below.
+        .values({ workspaceId, pipelineId: pipeline.id, name, position: 1000 + order.length, kind: "open", importId })
+        .returning({ id: stages.id });
+      order.push(created.id);
+    }
+    const leftover = open.filter((stage) => !used.has(stage.id));
+    const removed = leftover.filter((stage) => !referenced.has(stage.id)).map((stage) => stage.id);
+    if (removed.length) await tx.delete(stages).where(inArray(stages.id, removed));
+    const kept = leftover.filter((stage) => referenced.has(stage.id)).map((stage) => stage.id);
+
+    const final = [...order, ...kept, ...closing.map((stage) => stage.id)];
+    // Two passes so no two stages share a position on the way.
+    for (const [index, id] of final.entries()) await tx.update(stages).set({ position: 10_000 + index }).where(eq(stages.id, id));
+    for (const [index, id] of final.entries()) await tx.update(stages).set({ position: index }).where(eq(stages.id, id));
+
+    await tx
+      .update(imports)
+      .set({ boardBefore: { pipelineId: pipeline.id, stages: current.map((stage) => ({ id: stage.id, name: stage.name, position: stage.position, kind: stage.kind })) } })
+      .where(eq(imports.id, importId));
+  });
+
+  if (fallBack) return asNew();
+  existing = await db
+    .select({ id: stages.id, name: stages.name, kind: stages.kind, position: stages.position, board: pipelines.kind, pipelineId: pipelines.id })
+    .from(stages)
+    .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
+    .where(eq(stages.workspaceId, workspaceId));
+  return found();
+}
+
+function rowsOf<T>(result: unknown): T[] {
+  if (Array.isArray(result)) return result as T[];
+  if (result && typeof result === "object" && "rows" in result && Array.isArray(result.rows)) return result.rows as T[];
+  return [];
+}
+
+/** Makes the stages the stage matching asked for ("New stage"), on the board each file stage is on,
+ * just before the board's closing stages, and returns the matching with their ids in place. A stage
+ * of that name already on the board (an earlier batch made it) is used instead. Picks past
+ * MAX_NEW_STAGES are dropped, so those deals fall back to the best guess. */
+async function makeImportStages(
+  workspaceId: string,
+  importId: string | null,
+  stageMap: Record<string, string>,
+  existing: (StageOption & { pipelineId: string })[],
+): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  const wanted: { key: string; board: PipelineKind; name: string }[] = [];
+  for (const [key, pick] of Object.entries(stageMap)) {
+    const name = newStageName(pick);
+    if (!name) {
+      result[key] = pick;
+      continue;
+    }
+    const board = key.split(":")[0];
+    if (board === "sales" || board === "onboarding") wanted.push({ key, board, name });
+  }
+  if (!wanted.length) return result;
+
+  await db.transaction(async (tx) => {
+    const boards = await tx
+      .select({ id: pipelines.id, kind: pipelines.kind })
+      .from(pipelines)
+      .where(eq(pipelines.workspaceId, workspaceId));
+    let made = 0;
+    const byName = new Map(existing.map((stage) => [`${stage.board}:${normalizeHeader(stage.name)}`, stage.id]));
+    for (const entry of wanted) {
+      const same = byName.get(`${entry.board}:${normalizeHeader(entry.name)}`);
+      if (same) {
+        result[entry.key] = same;
+        continue;
+      }
+      const pipeline = boards.find((board) => board.kind === entry.board);
+      if (!pipeline || made >= MAX_NEW_STAGES) continue;
+      // Lock the board's stages while shifting the closing ones down a place.
+      const current = await tx
+        .select({ id: stages.id, position: stages.position, kind: stages.kind })
+        .from(stages)
+        .where(eq(stages.pipelineId, pipeline.id))
+        .orderBy(asc(stages.position))
+        .for("update");
+      const closing = current.find((stage) => stage.kind !== "open");
+      const position = closing ? closing.position : current.length;
+      for (const stage of current.filter((stage) => stage.position >= position).sort((a, b) => b.position - a.position)) {
+        await tx.update(stages).set({ position: stage.position + 1 }).where(eq(stages.id, stage.id));
+      }
+      const [created] = await tx
+        .insert(stages)
+        .values({ workspaceId, pipelineId: pipeline.id, name: entry.name, position, kind: "open", importId })
+        .returning({ id: stages.id });
+      if (!created) continue;
+      made += 1;
+      byName.set(`${entry.board}:${normalizeHeader(entry.name)}`, created.id);
+      result[entry.key] = created.id;
+    }
+  });
+  return result;
+}
+
 /** One batch from the one import page: people, organizations, and deals, linked as each row has them. */
 export async function importRows(workspaceId: string, rawRows: unknown[], options: BookImportOptions): Promise<BookSummary> {
   const summary = emptyBookSummary();
@@ -86,13 +278,23 @@ export async function importRows(workspaceId: string, rawRows: unknown[], option
   }
   if (!rows.length) return summary;
 
-  const stageOptions: (StageOption & { pipelineId: string })[] = options.deals
-    ? await db
-        .select({ id: stages.id, name: stages.name, kind: stages.kind, position: stages.position, board: pipelines.kind, pipelineId: pipelines.id })
-        .from(stages)
-        .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
-        .where(eq(stages.workspaceId, workspaceId))
-    : [];
+  const loadStages = () =>
+    db
+      .select({ id: stages.id, name: stages.name, kind: stages.kind, position: stages.position, board: pipelines.kind, pipelineId: pipelines.id })
+      .from(stages)
+      .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
+      .where(eq(stages.workspaceId, workspaceId));
+  let stageOptions: (StageOption & { pipelineId: string })[] = options.deals ? await loadStages() : [];
+  if (options.deals?.layout?.length) {
+    const laid = await layOutBoard(workspaceId, importId, options.deals.board, options.deals.layout, stageOptions);
+    options = { ...options, deals: { ...options.deals, stageMap: { ...options.deals.stageMap, ...laid } } };
+    stageOptions = await loadStages();
+  }
+  if (options.deals && Object.values(options.deals.stageMap).some((pick) => newStageName(pick))) {
+    const made = await makeImportStages(workspaceId, importId, options.deals.stageMap, stageOptions);
+    options = { ...options, deals: { ...options.deals, stageMap: made } };
+    stageOptions = await loadStages();
+  }
   const pipelineFor = new Map(stageOptions.map((stage) => [stage.id, stage.pipelineId]));
 
   await db.transaction(async (tx) => {

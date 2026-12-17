@@ -225,6 +225,89 @@ export function normalizeRow(raw: unknown, withDeals: boolean, now = new Date())
 
 // Stages ----------------------------------------------------------------------------------------
 
+/** A stage-matching value that means "make a new stage with this name". */
+export const NEW_STAGE = "new:";
+/** At most this many stages one import may create. */
+export const MAX_NEW_STAGES = 12;
+const STAGE_NAME_MAX = 40;
+
+export function newStageValue(label: string) {
+  return `${NEW_STAGE}${label.trim().slice(0, STAGE_NAME_MAX)}`;
+}
+
+export function newStageName(value: string | undefined): string | null {
+  if (!value?.startsWith(NEW_STAGE)) return null;
+  const name = value.slice(NEW_STAGE.length).trim().slice(0, STAGE_NAME_MAX);
+  return name || null;
+}
+
+/** At most this many stages in a board laid out from a file. */
+export const MAX_LAYOUT_STAGES = 30;
+
+/** Where a stage name probably sits in a pipeline, for a first order when the file does not say. */
+function stageRank(label: string) {
+  const word = normalizeHeader(label);
+  if (LATE.test(word)) return 3;
+  if (MIDDLE.test(word)) return 2;
+  if (EARLY.test(word)) return 0;
+  return 1;
+}
+
+/** The file's open stages for one board, in a first order: the CRM's own order when it gave one
+ * (`order`, stage names), then the rest by what their names suggest, busiest first among equals.
+ * Each name once (case and spacing aside); won and lost words are left to the Won and Lost stages. */
+export function initialLayout(found: { label: string; count: number }[], order: string[] = []): string[] {
+  const position = new Map(order.map((name, index) => [normalizeHeader(name), index]));
+  const seen = new Set<string>();
+  const entries: { label: string; count: number }[] = [];
+  for (const name of order) {
+    const key = normalizeHeader(name);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      entries.push({ label: name.trim().slice(0, STAGE_NAME_MAX), count: 0 });
+    }
+  }
+  for (const entry of found) {
+    const key = normalizeHeader(entry.label);
+    if (!key || seen.has(key) || isClosingName(entry.label)) continue;
+    seen.add(key);
+    entries.push({ label: entry.label.trim().slice(0, STAGE_NAME_MAX), count: entry.count });
+  }
+  return entries
+    .map((entry, index) => ({ ...entry, index }))
+    .sort((a, b) => {
+      const pa = position.get(normalizeHeader(a.label));
+      const pb = position.get(normalizeHeader(b.label));
+      if (pa !== undefined || pb !== undefined) return (pa ?? Infinity) - (pb ?? Infinity);
+      return stageRank(a.label) - stageRank(b.label) || b.count - a.count || a.index - b.index;
+    })
+    .map((entry) => entry.label)
+    .slice(0, MAX_LAYOUT_STAGES);
+}
+
+function isClosingName(label: string) {
+  const word = normalizeHeader(label);
+  return Boolean(parseStatus(label)) || /won|signed|closedwon|lost|dead|declin|reject|closedlost/.test(word);
+}
+
+/** A layout as sent by the page, cleaned: names trimmed and capped, each once, at most
+ * MAX_LAYOUT_STAGES. null when nothing usable is left. */
+export function cleanLayout(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const value of raw.slice(0, MAX_LAYOUT_STAGES * 2)) {
+    if (typeof value !== "string") continue;
+    const name = value.trim().slice(0, STAGE_NAME_MAX);
+    const key = normalizeHeader(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+    if (names.length >= MAX_LAYOUT_STAGES) break;
+  }
+  return names.length ? names : null;
+}
+
 /** Which file stage a deal has, on which board: the key the stage matching uses. */
 export function stageKey(board: PipelineKind, stage: string) {
   return `${board}:${normalizeHeader(stage)}`;
@@ -241,6 +324,31 @@ function boardStages(stages: StageOption[], board: PipelineKind) {
 const EARLY = /new|lead|prospect|inbound|cold|incoming|todo|backlog|welcome|kickoff|start/;
 const MIDDLE = /contact|talk|qualif|meeting|appointment|discover|demo|call|follow|engag|interest|progress|setup|onboard/;
 const LATE = /propos|quote|contract|negotiat|present|decision|estimate|sent|pending|review|commit|firstwin|verbal/;
+
+/** The book's stage the file's stage plainly names: the same name, or one containing the other. */
+function namedStage(label: string, board: PipelineKind, stages: StageOption[]) {
+  const word = normalizeHeader(label);
+  if (!word) return null;
+  const own = boardStages(stages, board);
+  return (
+    own.find((stage) => normalizeHeader(stage.name) === word) ??
+    own.find((stage) => {
+      const name = normalizeHeader(stage.name);
+      return name.length >= 3 && (word.includes(name) || name.includes(word));
+    }) ??
+    null
+  );
+}
+
+/** The first pick for a file stage in the matching: a stage of the same name, else a new stage named
+ * after it (won/lost words and blanks still go to the guess). */
+export function defaultStagePick(label: string, board: PipelineKind, stages: StageOption[]): string {
+  const named = namedStage(label, board, stages);
+  if (named) return named.id;
+  const word = normalizeHeader(label);
+  if (word && !isClosingName(label)) return newStageValue(label);
+  return guessStage(label, board, stages) ?? "";
+}
 
 /** First guess at which of the book's stages a stage named in the file means. */
 export function guessStage(label: string, board: PipelineKind, stages: StageOption[]): string | null {
@@ -276,7 +384,14 @@ export function resolveStage(deal: DealPart, fallback: PipelineKind, stageMap: R
     const closed = kinds.map((kind) => own.find((stage) => stage.kind === kind)).find(Boolean);
     if (closed) return closed;
   }
-  const mapped = own.find((stage) => stage.id === stageMap[stageKey(board, deal.stage)]);
+  const pick = stageMap[stageKey(board, deal.stage)];
+  // Only the page's preview sees a "new" pick: the server makes the stage and swaps in its id first.
+  const fresh = newStageName(pick);
+  if (fresh) {
+    const closing = own.find((stage) => stage.kind !== "open");
+    return { id: pick, name: fresh, kind: "open" as StageKind, board, position: closing ? closing.position - 0.5 : own.length };
+  }
+  const mapped = own.find((stage) => stage.id === pick);
   if (mapped) return mapped;
   const guessed = guessStage(deal.stage, board, stages);
   return own.find((stage) => stage.id === guessed) ?? null;

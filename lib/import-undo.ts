@@ -2,12 +2,13 @@
 // writes, carries the import's id. Undoing removes the records it added that nobody has touched since,
 // and the notes and open next steps it put on records that were already on the book. What it changed
 // on existing records stays as it is: an import's updates cannot be told apart from later edits.
-import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { activities, cards, checklistItems, imports, messages, nextActions, organizations, people } from "@/lib/db/schema";
+import { activities, cards, checklistItems, imports, messages, nextActions, organizations, people, stages } from "@/lib/db/schema";
 import { readSummary, type BookSummary } from "@/lib/import-fields";
 
-/** How long an import can be undone. */
+/** How long an import can be undone, and how long its record is kept: after this the record is deleted
+ * and what it added stays on the book as ordinary records (their import_id is cleared). */
 export const UNDO_HOURS = 24;
 /** How long batches can still join an import after it starts. */
 const OPEN_HOURS = 6;
@@ -58,12 +59,21 @@ function readUndo(value: unknown): UndoSummary | null {
   };
 }
 
-/** This book's imports from the last week, newest first. */
+/** Deletes import records older than UNDO_HOURS, across all books. Run hourly by the scheduler. */
+export async function purgeOldImports(now = new Date()) {
+  const gone = await db
+    .delete(imports)
+    .where(lt(imports.createdAt, new Date(now.getTime() - UNDO_HOURS * HOUR_MS)))
+    .returning({ id: imports.id });
+  return gone.length;
+}
+
+/** This book's imports from the last 24 hours, newest first. */
 export async function recentImports(workspaceId: string, now = new Date()): Promise<ImportRecord[]> {
   const rows = await db
     .select()
     .from(imports)
-    .where(and(eq(imports.workspaceId, workspaceId), gt(imports.createdAt, new Date(now.getTime() - 7 * 24 * HOUR_MS))))
+    .where(and(eq(imports.workspaceId, workspaceId), gt(imports.createdAt, new Date(now.getTime() - UNDO_HOURS * HOUR_MS))))
     .orderBy(desc(imports.createdAt))
     .limit(10);
   return rows
@@ -156,6 +166,51 @@ export async function undoImport(workspaceId: string, importId: string, now = ne
       .map((organization) => organization.id);
     const goneOrganizations = organizationIds.filter((id) => !keptOrganizations.includes(id));
     if (goneOrganizations.length) await tx.delete(organizations).where(inArray(organizations.id, goneOrganizations));
+
+    // Stages it made that nothing uses now: no card in them and no rule pointing at them.
+    await tx.execute(sql`
+      delete from stages s
+      where s.workspace_id = ${workspaceId} and s.import_id = ${importId}
+        and not exists (select 1 from cards c where c.stage_id = s.id)
+        and not exists (
+          select 1 from automations a
+          where a.stage_id = s.id or a.move_to_stage_id = s.id or a.card_stage_id = s.id
+        )
+    `);
+    // A board the import laid out from its file goes back to how it was, if no deal is left on it:
+    // the stages it removed come back (same ids), in their old order. A board where deals stayed
+    // (someone worked on them) keeps the file's stages.
+    const before = record.boardBefore;
+    if (before) {
+      const [left] = await tx.select({ n: sql<number>`count(*)::int` }).from(cards).where(eq(cards.pipelineId, before.pipelineId));
+      if ((left?.n ?? 0) === 0) {
+        const present = await tx.select({ id: stages.id }).from(stages).where(eq(stages.pipelineId, before.pipelineId));
+        const have = new Set(present.map((stage) => stage.id));
+        const missing = before.stages.filter((stage) => !have.has(stage.id));
+        if (missing.length) {
+          await tx.insert(stages).values(
+            missing.map((stage) => ({ id: stage.id, workspaceId, pipelineId: before.pipelineId, name: stage.name, position: 20_000 + stage.position, kind: stage.kind })),
+          );
+        }
+        for (const stage of before.stages) {
+          await tx.update(stages).set({ name: stage.name, position: 20_000 + stage.position }).where(eq(stages.id, stage.id));
+        }
+        // Anything else still there (a stage it made that a rule now points at) goes after them.
+        for (const stage of present.filter((stage) => !before.stages.some((old) => old.id === stage.id))) {
+          await tx.update(stages).set({ position: 30_000 }).where(eq(stages.id, stage.id));
+        }
+      }
+    }
+
+    // Close the gaps those leave, so each board's stages stay numbered 0, 1, 2, ...
+    await tx.execute(sql`
+      update stages s set position = ordered.n
+      from (
+        select id, row_number() over (partition by pipeline_id order by position) - 1 as n
+        from stages where workspace_id = ${workspaceId}
+      ) ordered
+      where s.id = ordered.id and s.position <> ordered.n
+    `);
 
     // Its notes and open next steps on records that stay, except records it added that were kept
     // because someone worked on them: those keep everything.

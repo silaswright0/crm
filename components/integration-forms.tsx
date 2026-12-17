@@ -41,7 +41,7 @@ export function DigestForm({ pro, timeZones, defaultZone }: { pro: boolean; time
             return (
               <label
                 key={option}
-                className={`flex cursor-pointer items-center gap-2 border px-3 py-1.5 text-sm ${channel === option ? "border-ink bg-paper" : "border-line text-muted"} ${locked ? "opacity-60" : ""}`}
+                className={`relative flex cursor-pointer items-center gap-2 border px-3 py-1.5 text-sm ${channel === option ? "border-ink bg-paper" : "border-line text-muted"} ${locked ? "opacity-60" : ""}`}
               >
                 <input
                   type="radio"
@@ -132,7 +132,7 @@ export function BookingForm({ stages }: { stages: StageChoice[] }) {
           {(["calcom", "calendly"] as const).map((option) => (
             <label
               key={option}
-              className={`flex cursor-pointer items-center border px-3 py-1.5 text-sm ${source === option ? "border-ink bg-paper" : "border-line text-muted"}`}
+              className={`relative flex cursor-pointer items-center border px-3 py-1.5 text-sm ${source === option ? "border-ink bg-paper" : "border-line text-muted"}`}
             >
               <input type="radio" name="source" value={option} checked={source === option} onChange={() => setSource(option)} className="sr-only" />
               {option === "calcom" ? "Cal.com" : "Calendly"}

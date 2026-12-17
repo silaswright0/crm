@@ -35,7 +35,7 @@ export default async function McpPage() {
     <div>
       <PageHeader
         title="MCP"
-        lede="An assistant for this book. It can read and change the people, the organizations, the cards, the notes, the mail, and the automations. It cannot see another workspace."
+        lede="Connect an AI assistant you use, such as Claude, to this book. It can read and change the people, the organizations, the cards, the notes, the mail, and the automations. It cannot see another workspace."
       />
       <DeskGate locked={!paid}>
         <section className="border border-line bg-paper-2 p-5">

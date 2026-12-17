@@ -34,8 +34,8 @@ const features = [
   },
   {
     slug: "mcp",
-    name: "An AI assistant that knows your book",
-    text: "Connect Claude or another assistant over MCP. Ask who is waiting on a reply, draft the follow-up, or log the call.",
+    name: "Bring your own AI assistant",
+    text: "MusterLog has an MCP server, so Claude or another assistant you already use can work in your book: find who is waiting on a reply, draft the follow-up, or log the call.",
   },
 ];
 
@@ -106,7 +106,7 @@ export default async function Home({ searchParams }: HomeProps) {
             The small-business CRM that flags stalled deals.
           </h1>
           <p className="mt-6 max-w-2xl text-lg leading-8 text-sign-muted">
-            Sales and onboarding boards, mail from your own inbox, follow-ups that send themselves, and an AI assistant. Free to start; Pro
+            Sales and onboarding boards, mail from your own inbox, follow-ups that send themselves, and an MCP server for the AI assistant you already use. Free to start; Pro
             is CA${PRO_MONTHLY} a month.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
