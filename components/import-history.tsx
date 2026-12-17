@@ -92,7 +92,7 @@ function when(date: Date) {
   return new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
 }
 
-/** The last week's imports, each with its undo while it lasts. */
+/** The last 24 hours' imports, each with its undo. Older import records are deleted. */
 export function RecentImports({ imports, bare = false }: { imports: ImportRecord[]; bare?: boolean }) {
   if (!imports.length) return null;
   return (

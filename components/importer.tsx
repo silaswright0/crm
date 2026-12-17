@@ -24,8 +24,21 @@ import {
   type DuplicateMode,
   type FieldKey,
   type RawRow,
+  normalizeHeader,
 } from "@/lib/import-fields";
-import { dealBoard, guessStage, normalizeRow, resolveStage, stageKey, type StageOption, type UnifiedRow } from "@/lib/import-deals";
+import {
+  MAX_NEW_STAGES,
+  dealBoard,
+  initialLayout,
+  defaultStagePick,
+  newStageName,
+  newStageValue,
+  normalizeRow,
+  resolveStage,
+  stageKey,
+  type StageOption,
+  type UnifiedRow,
+} from "@/lib/import-deals";
 import { decodeText, parseByName, parseText, toTable, type Sheet } from "@/lib/import-parse";
 import { parseXlsx } from "@/lib/import-xlsx";
 import { readFromCrm } from "@/lib/integration-actions";
@@ -33,7 +46,8 @@ import { money } from "@/lib/format";
 import type { PipelineKind } from "@/lib/types";
 import { buttonClass, fieldClass, ghostClass, kickerClass, labelClass, tableHeadClass } from "@/components/ui";
 
-type Source = { id: number; name: string; sheet: Sheet };
+/** stageOrder: the CRM's own stage order, when the source is a CRM. */
+type Source = { id: number; name: string; sheet: Sheet; stageOrder?: string[] };
 type Progress = { done: number; total: number };
 
 const FIELDS = fieldsFor("all");
@@ -86,7 +100,7 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-export function Importer({ stages, board }: { stages: StageOption[]; board: PipelineKind }) {
+export function Importer({ stages, board, boardDeals }: { stages: StageOption[]; board: PipelineKind; boardDeals: Record<PipelineKind, number> }) {
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -105,7 +119,7 @@ export function Importer({ stages, board }: { stages: StageOption[]; board: Pipe
     }
   }
 
-  if (source) return <Review key={source.id} source={source} stages={stages} initialBoard={board} onBack={() => setSource(null)} />;
+  if (source) return <Review key={source.id} source={source} stages={stages} boardDeals={boardDeals} initialBoard={board} onBack={() => setSource(null)} />;
 
   return (
     <Choose
@@ -116,7 +130,11 @@ export function Importer({ stages, board }: { stages: StageOption[]; board: Pipe
         open(async () => {
           const result = await readFromCrm(crm, token);
           if (!result.ok) throw new Error(result.error);
-          return { name: `${result.sheet.format} (${result.counts.people} people, ${result.counts.organizations} organizations, ${result.counts.deals} deals)`, sheet: result.sheet };
+          return {
+            name: `${result.sheet.format} (${result.counts.people} people, ${result.counts.organizations} organizations, ${result.counts.deals} deals)`,
+            sheet: result.sheet,
+            stageOrder: result.stageOrder,
+          };
         })
       }
       onPaste={(text) =>
@@ -169,7 +187,7 @@ function Choose({
             const file = event.dataTransfer.files[0];
             if (file) onFile(file);
           }}
-          className={`border-2 border-dashed p-8 text-center ${dragging ? "border-lacquer bg-quiet" : "border-line"}`}
+          className={`relative border-2 border-dashed p-8 text-center ${dragging ? "border-lacquer bg-quiet" : "border-line"}`}
         >
           <p className="font-sign text-2xl tracking-[-0.03em]">Drop a file here</p>
           <p className="mt-2 text-sm text-muted">CSV, Excel (.xlsx), contacts (.vcf), or JSON, up to {MAX_ROWS.toLocaleString()} rows.</p>
@@ -316,7 +334,19 @@ function FieldGuide() {
   );
 }
 
-function Review({ source, stages, initialBoard, onBack }: { source: Source; stages: StageOption[]; initialBoard: PipelineKind; onBack: () => void }) {
+function Review({
+  source,
+  stages,
+  boardDeals,
+  initialBoard,
+  onBack,
+}: {
+  source: Source;
+  stages: StageOption[];
+  boardDeals: Record<PipelineKind, number>;
+  initialBoard: PipelineKind;
+  onBack: () => void;
+}) {
   const [header, setHeader] = useState(source.sheet.firstRowIsHeader);
   const table = useMemo(() => toTable(source.sheet, header), [source.sheet, header]);
   const guessed = useMemo(() => guessTargets("all", table.headers, table.records.slice(0, 200)), [table]);
@@ -326,6 +356,9 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
   const [dealsOn, setDealsOn] = useState(true);
   const [board, setBoard] = useState<PipelineKind>(initialBoard);
   const [stagePicks, setStagePicks] = useState<Record<string, string>>({});
+  // "Use the stages from your file": null until the person changes it (then on when the board is empty).
+  const [useFileChoice, setUseFileChoice] = useState<boolean | null>(null);
+  const [layoutOrder, setLayoutOrder] = useState<Record<PipelineKind, string[] | null>>({ sales: null, onboarding: null });
   const [progress, setProgress] = useState<Progress | null>(null);
   const [result, setResult] = useState<{ summary: BookSummary; error: string | null; importId: string | null } | null>(null);
 
@@ -352,10 +385,61 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
     }
     return [...found.values()].sort((a, b) => a.board.localeCompare(b.board) || b.count - a.count);
   }, [ready, board]);
-  const stageMap = useMemo(
-    () => Object.fromEntries(fileStages.map((entry) => [entry.key, stagePicks[entry.key] ?? guessStage(entry.label, entry.board, stages) ?? ""])),
-    [fileStages, stagePicks, stages],
+  // A file stage with no stage of that name on the board gets a new stage by default (up to
+  // MAX_NEW_STAGES); the rest of the picks are the person's or the best match.
+  // The file's stages for the chosen board, in the order the board would take.
+  const boardEmpty = (boardDeals[board] ?? 0) === 0;
+  const useFile = boardEmpty && (useFileChoice ?? true) && fileStages.some((entry) => entry.board === board && entry.label);
+  const suggestedLayout = useMemo(
+    () => initialLayout(fileStages.filter((entry) => entry.board === board), source.stageOrder),
+    [fileStages, board, source.stageOrder],
   );
+  const layout = useMemo(() => {
+    const chosen = layoutOrder[board];
+    if (!chosen) return suggestedLayout;
+    // Keep the person's order, dropping names no longer in the file and adding new ones at the end.
+    const kept = chosen.filter((name) => suggestedLayout.includes(name));
+    return [...kept, ...suggestedLayout.filter((name) => !kept.includes(name))];
+  }, [layoutOrder, board, suggestedLayout]);
+  const removedStages = useFile
+    ? stages.filter((stage) => stage.board === board && stage.kind === "open" && !layout.some((name) => normalizeHeader(name) === normalizeHeader(stage.name)))
+    : [];
+  function moveLayout(index: number, step: -1 | 1) {
+    const next = [...layout];
+    const target = index + step;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setLayoutOrder({ ...layoutOrder, [board]: next });
+  }
+
+  const stageMap = useMemo(() => {
+    const picks: Record<string, string> = {};
+    let fresh = 0;
+    for (const entry of fileStages) {
+      const chosen = stagePicks[entry.key];
+      let pick = chosen ?? defaultStagePick(entry.label, entry.board, stages);
+      if (!chosen && newStageName(pick)) {
+        fresh += 1;
+        if (fresh > MAX_NEW_STAGES) pick = stages.find((stage) => stage.board === entry.board && stage.kind === "open")?.id ?? "";
+      }
+      picks[entry.key] = pick;
+    }
+    return picks;
+  }, [fileStages, stagePicks, stages]);
+  // What the preview shows when the board takes the file's stages: each name to the stage of that name
+  // (or a new one), and deals with no stage to the first. The server works this out again itself.
+  const previewMap = useMemo(() => {
+    if (!useFile) return stageMap;
+    const picks = { ...stageMap };
+    const own = stages.filter((stage) => stage.board === board);
+    for (const name of layout) {
+      const same = own.find((stage) => normalizeHeader(stage.name) === normalizeHeader(name));
+      picks[stageKey(board, name)] = same?.id ?? newStageValue(name);
+    }
+    if (layout[0]) picks[stageKey(board, "")] = picks[stageKey(board, layout[0])];
+    return picks;
+  }, [useFile, stageMap, stages, board, layout]);
+  const newStages = Object.values(stageMap).filter((pick) => newStageName(pick)).length;
 
   const counts = useMemo(() => {
     const people = new Set<string>();
@@ -386,7 +470,7 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
         rows: part,
         duplicates,
         source: source.name,
-        deals: withDeals ? { board, stageMap } : null,
+        deals: withDeals ? { board, stageMap, layout: useFile ? layout : null } : null,
         last: index === parts.length - 1,
       }).catch(() => ({ error: "The connection dropped. Rows before this point were imported." }));
       if ("error" in response) {
@@ -529,7 +613,73 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
                   <option value="onboarding">Onboarding</option>
                 </select>
               </div>
-              {fileStages.length ? (
+              {fileStages.some((entry) => entry.board === board && entry.label) ? (
+                <div className="border border-line bg-paper p-4">
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={useFile}
+                      disabled={!boardEmpty || !!progress}
+                      onChange={(event) => setUseFileChoice(event.target.checked)}
+                    />
+                    <span>
+                      <span className="font-medium">Use the stages from your {source.stageOrder?.length ? "CRM" : "file"}</span>
+                      <span className="block text-xs leading-5 text-muted">
+                        {boardEmpty
+                          ? `The ${BOARD_NAMES[board]} board's stages become these, in this order, followed by its closing stages. Undoing the import puts the board back.`
+                          : `The ${BOARD_NAMES[board]} board already has deals, so its stages stay as they are. Match the file's stages to them below, or add new ones.`}
+                      </span>
+                    </span>
+                  </label>
+                  {useFile ? (
+                    <>
+                      <ol className="mt-3 divide-y divide-line border-y border-line text-sm">
+                        {layout.map((name, index) => (
+                          <li key={name} className="flex items-center gap-3 py-1.5">
+                            <span className="w-5 font-mono text-[11px] text-muted">{index + 1}</span>
+                            <span className="flex-1">{name}</span>
+                            <span className="flex gap-1">
+                              <button
+                                type="button"
+                                aria-label={`Move ${name} up`}
+                                disabled={index === 0 || !!progress}
+                                onClick={() => moveLayout(index, -1)}
+                                className="px-1.5 text-muted hover:text-ink disabled:opacity-30"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move ${name} down`}
+                                disabled={index === layout.length - 1 || !!progress}
+                                onClick={() => moveLayout(index, 1)}
+                                className="px-1.5 text-muted hover:text-ink disabled:opacity-30"
+                              >
+                                ↓
+                              </button>
+                            </span>
+                          </li>
+                        ))}
+                        <li className="py-1.5 pl-8 text-xs text-muted">
+                          {stages
+                            .filter((stage) => stage.board === board && stage.kind !== "open")
+                            .sort((a, b) => a.position - b.position)
+                            .map((stage) => stage.name)
+                            .join(" · ")}
+                        </li>
+                      </ol>
+                      <p className="mt-2 text-xs leading-5 text-muted">
+                        {source.stageOrder?.length ? "In your CRM's order. " : "Your file does not say the order, so this is a guess: move them into place. "}
+                        {removedStages.length
+                          ? `${removedStages.map((stage) => stage.name).join(", ")} ${removedStages.length === 1 ? "is" : "are"} removed (unless an automation uses ${removedStages.length === 1 ? "it" : "them"}).`
+                          : ""}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              {fileStages.some((entry) => !(useFile && entry.board === board)) ? (
                 <div className="overflow-x-auto border-y border-line">
                   <table className="w-full min-w-[32rem] text-left text-sm">
                     <thead className={tableHeadClass}>
@@ -540,7 +690,7 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
                       </tr>
                     </thead>
                     <tbody>
-                      {fileStages.map((entry) => (
+                      {fileStages.filter((entry) => !(useFile && entry.board === board)).map((entry) => (
                         <tr key={entry.key} className="border-t border-line">
                           <td className="py-2 pr-4 align-top">
                             {entry.label ? <span className="font-medium">{entry.label}</span> : <span className="text-muted">(no stage)</span>}
@@ -554,6 +704,11 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
                               onChange={(event) => setStagePicks({ ...stagePicks, [entry.key]: event.target.value })}
                               className={`${fieldClass} max-w-64 py-1.5`}
                             >
+                              {entry.label ? (
+                                <option value={newStageValue(entry.label)}>
+                                  New stage: {BOARD_NAMES[entry.board]} → {newStageName(newStageValue(entry.label))}
+                                </option>
+                              ) : null}
                               {stages
                                 .filter((stage) => stage.board === entry.board)
                                 .sort((a, b) => a.position - b.position)
@@ -571,6 +726,9 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
                 </div>
               ) : null}
               <p className="text-xs leading-5 text-muted">
+                {newStages && !useFile
+                  ? `${newStages} new ${newStages === 1 ? "stage" : "stages"} will be added to the board, before Won and Lost (at most ${MAX_NEW_STAGES} per import; undoing the import removes them while they are empty). `
+                  : ""}
                 Won and lost deals go to the Won and Lost stages. A deal with no organization uses its person&apos;s, or their work email&apos;s
                 domain, or else their name. Deals with the same name and organization as one on the board are treated as already on the book.
               </p>
@@ -584,7 +742,7 @@ function Review({ source, stages, initialBoard, onBack }: { source: Source; stag
           <h2 className="font-sign text-2xl tracking-[-0.03em]">Preview</h2>
           {what.length ? <p className="text-sm text-muted">In this file: {what.join(", ")}</p> : null}
         </div>
-        <Preview rows={ready} withDeals={withDeals} board={board} stageMap={stageMap} stages={stages} />
+        <Preview rows={ready} withDeals={withDeals} board={board} stageMap={previewMap} stages={stages} />
         {failing.length ? (
           <p className="mt-2 text-sm text-muted">
             {failing.length.toLocaleString()} {failing.length === 1 ? "row" : "rows"} will be left out:{" "}
@@ -699,7 +857,7 @@ function Preview({
                 {withDeals ? (
                   <>
                     <td className="max-w-[12rem] truncate py-2 pr-3">{row.deal ? row.deal.title ?? <span className="text-muted">(organization&apos;s name)</span> : dash}</td>
-                    <td className="py-2 pr-3 text-xs">{row.deal && stage ? `${BOARD_NAMES[stage.board]} → ${stage.name}` : dash}</td>
+                    <td className="py-2 pr-3 text-xs">{row.deal && stage ? `${BOARD_NAMES[stage.board]} → ${stage.name}${newStageName(stage.id) ? " (new)" : ""}` : dash}</td>
                     <td className="py-2 pr-3 text-right font-mono text-xs">
                       {row.deal?.valueCents != null && stage?.board === "sales" ? money(row.deal.valueCents) : dash}
                     </td>

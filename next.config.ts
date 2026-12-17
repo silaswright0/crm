@@ -17,6 +17,10 @@ if (process.env.NODE_ENV === "production") {
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    // Letters from the Mail page may carry up to 5 MB of images (lib/markdown.ts); the default is 1 MB.
+    serverActions: { bodySizeLimit: "6mb" },
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -184,6 +184,13 @@ async function dispatchDigestsSafely() {
 
 async function dispatchDue() {
   try {
+    // import-undo.ts is loaded here so importing this module stays light.
+    const { purgeOldImports } = await import("@/lib/import-undo");
+    await purgeOldImports();
+  } catch (error) {
+    console.error("import purge failed", error instanceof Error ? error.message : "unknown");
+  }
+  try {
     await dispatchDueLetters();
   } catch (error) {
     console.error("letter dispatch failed", error instanceof Error ? error.message : "unknown");

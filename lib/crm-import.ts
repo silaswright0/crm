@@ -29,7 +29,55 @@ export const HEADERS = [
 
 type Row = Partial<Record<(typeof HEADERS)[number], string>>;
 type Json = Record<string, unknown>;
-export type CrmResult = { ok: true; sheet: Sheet; counts: { people: number; organizations: number; deals: number } } | { ok: false; error: string };
+/** stageOrder: the open stages of the pipelines the deals are in, in the CRM's own order (pipeline by
+ * pipeline), so "Use the stages from your file" can lay the board out the same way. */
+export type CrmResult =
+  | { ok: true; sheet: Sheet; counts: { people: number; organizations: number; deals: number }; stageOrder: string[] }
+  | { ok: false; error: string };
+
+/** Each name once, in order. */
+function uniqueNames(names: string[]) {
+  const seen = new Set<string>();
+  return names.filter((name) => {
+    const key = name.toLowerCase().replace(/\s+/g, " ").trim();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Pipedrive: stages carry pipeline_id and order_nr; every Pipedrive stage is open (won and lost are a
+ * deal's status). Pipelines in the order their first deal appears. */
+export function pipedriveStageOrder(input: { deals: Json[]; stages: Json[] }) {
+  const pipelineOrder = uniqueNames(input.deals.map((deal) => idOf(deal.pipeline_id)).filter(Boolean));
+  const names: string[] = [];
+  for (const pipelineId of pipelineOrder) {
+    names.push(
+      ...input.stages
+        .filter((stage) => idOf(stage.pipeline_id) === pipelineId)
+        .sort((a, b) => Number(str(a.order_nr)) - Number(str(b.order_nr)))
+        .map((stage) => str(stage.name)),
+    );
+  }
+  return uniqueNames(names);
+}
+
+/** HubSpot: each pipeline lists its stages with a displayOrder; closed stages are left to Won and Lost. */
+export function hubspotStageOrder(input: { deals: Json[]; pipelines: Json[] }) {
+  const used = uniqueNames(input.deals.map((deal) => str(props(deal).pipeline)).filter(Boolean));
+  const names: string[] = [];
+  for (const pipelineId of used) {
+    const pipeline = input.pipelines.find((item) => str(item.id) === pipelineId);
+    const list = pipeline && Array.isArray(pipeline.stages) ? pipeline.stages.filter(isRecord) : [];
+    names.push(
+      ...list
+        .filter((stage) => str((isRecord(stage.metadata) ? stage.metadata : {}).isClosed) !== "true")
+        .sort((a, b) => Number(str(a.displayOrder)) - Number(str(b.displayOrder)))
+        .map((stage) => str(stage.label)),
+    );
+  }
+  return uniqueNames(names);
+}
 
 class CrmError extends Error {}
 
@@ -146,7 +194,12 @@ async function fromPipedrive(token: string): Promise<CrmResult> {
     pipedriveAll("pipelines", token),
   ]);
   const rows = pipedriveRows({ persons, organizations, deals, stages, pipelines });
-  return { ok: true, sheet: toSheet(rows, "Pipedrive"), counts: { people: persons.length, organizations: organizations.length, deals: deals.length } };
+  return {
+    ok: true,
+    sheet: toSheet(rows, "Pipedrive"),
+    counts: { people: persons.length, organizations: organizations.length, deals: deals.length },
+    stageOrder: pipedriveStageOrder({ deals, stages }),
+  };
 }
 
 // HubSpot (CRM v3). Token: a private app (Settings > Integrations > Private apps, or Development >
@@ -254,7 +307,12 @@ async function fromHubspot(token: string): Promise<CrmResult> {
   ]);
   const pipelines = isRecord(pipelinesBody) && Array.isArray(pipelinesBody.results) ? pipelinesBody.results.filter(isRecord) : [];
   const rows = hubspotRows({ contacts, companies, deals, pipelines });
-  return { ok: true, sheet: toSheet(rows, "HubSpot"), counts: { people: contacts.length, organizations: companies.length, deals: deals.length } };
+  return {
+    ok: true,
+    sheet: toSheet(rows, "HubSpot"),
+    counts: { people: contacts.length, organizations: companies.length, deals: deals.length },
+    stageOrder: hubspotStageOrder({ deals, pipelines }),
+  };
 }
 
 export async function readCrm(source: CrmSource, token: string): Promise<CrmResult> {

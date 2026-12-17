@@ -59,7 +59,12 @@ export const imports = pgTable("imports", {
   lastBatchAt: timestamp("last_batch_at", { withTimezone: true }),
   undoneAt: timestamp("undone_at", { withTimezone: true }),
   undoSummary: jsonb("undo_summary"),
+  /** The board before this import replaced its stages with the file's, for undo. */
+  boardBefore: jsonb("board_before").$type<BoardBefore>(),
 });
+
+/** A board's stages before an import laid it out: every stage then (id, name, position, kind). */
+export type BoardBefore = { pipelineId: string; stages: { id: string; name: string; position: number; kind: "open" | "won" | "lost" | "done" }[] };
 
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -113,6 +118,8 @@ export const stages = pgTable("stages", {
   name: text("name").notNull(),
   position: integer("position").notNull(),
   kind: stageKindEnum("kind").notNull(),
+  /** The import that created this stage, while it can still be undone. */
+  importId: uuid("import_id").references(() => imports.id, { onDelete: "set null" }),
 });
 
 export const cards = pgTable("cards", {
@@ -263,7 +270,11 @@ export const messages = pgTable("messages", {
   delivered: boolean("delivered").notNull().default(false),
   externalId: text("external_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  /** The files the letter carried (name, size in bytes, type). The files themselves are not kept. */
+  attachments: jsonb("attachments").$type<LetterAttachment[]>().notNull().default([]),
 }, (table) => [uniqueIndex("messages_workspace_external_id").on(table.workspaceId, table.externalId)]);
+
+export type LetterAttachment = { name: string; size: number; type: string };
 
 export const passwordResets = pgTable("password_resets", {
   id: uuid("id").primaryKey().defaultRandom(),

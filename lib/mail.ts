@@ -1,10 +1,10 @@
 import nodemailer from "nodemailer";
 import { isStaging } from "@/lib/runtime";
-import { ImapFlow, type MessageEnvelopeObject } from "imapflow";
+import { ImapFlow, type MessageEnvelopeObject, type MessageStructureObject } from "imapflow";
 import { simpleParser } from "mailparser";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { mailAccounts, messages, people } from "@/lib/db/schema";
+import { mailAccounts, messages, people, type LetterAttachment } from "@/lib/db/schema";
 import { emailAddress } from "@/lib/format";
 import { googleMailboxToken } from "@/lib/google-mail";
 import { IMAP_PORT, mailPortAllowed, pinMailHost } from "@/lib/mail-host";
@@ -173,7 +173,16 @@ export function classifyMailError(error: unknown): MailProblem | "read" {
 
 export async function deliverMail(
   workspaceId: string,
-  input: { to: string; subject: string; text: string; inReplyTo?: string | null },
+  input: {
+    to: string;
+    subject: string;
+    text: string;
+    inReplyTo?: string | null;
+    /** A formatted copy of the letter (Markdown from the Mail page); the text stays the plain part. */
+    html?: string | null;
+    /** Files sent with it. A file with a cid is shown inline where the HTML refers to it. */
+    attachments?: { filename: string; content: Buffer; contentType: string; cid?: string }[];
+  },
 ): Promise<{ ok: true } | { ok: false; problem: MailProblem }> {
   // Last check before anything leaves: every path that sends (forms, MCP, the scheduler) ends here.
   if (!(await isPro(workspaceId))) return { ok: false, problem: "plan" };
@@ -194,6 +203,8 @@ export async function deliverMail(
       to: input.to,
       subject: input.subject,
       text: input.text,
+      ...(input.html ? { html: input.html } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
       // A reply carries the original's Message-ID so mail apps file it in the same conversation.
       ...(input.inReplyTo ? { inReplyTo: input.inReplyTo, references: input.inReplyTo } : {}),
     });
@@ -490,7 +501,7 @@ async function pullFolder(
       if (known.has(externalId)) continue;
       const full = await client.fetchOne(
         String(item.uid),
-        { uid: true, source: { maxLength: 1_000_000 }, envelope: true, internalDate: true },
+        { uid: true, source: { maxLength: 1_000_000 }, envelope: true, internalDate: true, bodyStructure: true },
         { uid: true },
       );
       const saved = await storeLetter({
@@ -501,6 +512,7 @@ async function pullFolder(
         envelope: full && full.envelope ? full.envelope : envelope,
         internalDate: full && full.internalDate ? full.internalDate : item.internalDate,
         source: full && full.source ? full.source : null,
+        attachments: attachmentsOf(full ? full.bodyStructure : undefined),
         peopleByEmail,
       });
       if (saved) {
@@ -514,6 +526,26 @@ async function pullFolder(
   return stored;
 }
 
+/** The files a letter carries, from the server's outline of it: parts sent as attachments, or
+ * inline parts with a file name (images in the text). Read from the outline rather than the content
+ * because the content is cut off at 1 MB. */
+export function attachmentsOf(structure: MessageStructureObject | undefined): LetterAttachment[] {
+  const found: LetterAttachment[] = [];
+  const walk = (part: MessageStructureObject | undefined) => {
+    if (!part || found.length >= 20) return;
+    if (part.childNodes?.length) {
+      part.childNodes.forEach(walk);
+      return;
+    }
+    const name = part.dispositionParameters?.filename || part.parameters?.name || "";
+    const attached = part.disposition === "attachment" || (Boolean(name) && !/^text\//i.test(part.type || ""));
+    if (!attached) return;
+    found.push({ name: (name || "attachment").slice(0, 200), size: Math.max(0, Number(part.size) || 0), type: (part.type || "application/octet-stream").toLowerCase().slice(0, 100) });
+  };
+  walk(structure);
+  return found;
+}
+
 async function storeLetter(input: {
   workspaceId: string;
   direction: "in" | "out";
@@ -522,6 +554,7 @@ async function storeLetter(input: {
   envelope: MessageEnvelopeObject | undefined;
   internalDate: Date | string | undefined;
   source: Buffer | null;
+  attachments?: LetterAttachment[];
   peopleByEmail: Map<string, string>;
 }) {
   let fromAddress = addressesOf(input.envelope?.from);
@@ -563,6 +596,7 @@ async function storeLetter(input: {
       delivered: input.direction === "out",
       externalId: input.externalId,
       createdAt: when,
+      attachments: input.attachments ?? [],
     })
     .onConflictDoNothing({ target: [messages.workspaceId, messages.externalId] });
   return true;

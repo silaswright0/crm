@@ -13,6 +13,7 @@ import { mcpTokens, users, workspaces } from "@/lib/db/schema";
 import { seedWorkspace } from "@/lib/db/seed";
 import { isEmail, text } from "@/lib/format";
 import { isMailProblem } from "@/lib/mail";
+import { MAX_IMAGE_BYTES, MAX_IMAGES, MAX_IMAGES_TOTAL, imageName, imageType } from "@/lib/markdown";
 import { providerForHost } from "@/lib/mail-providers";
 import * as book from "@/lib/book";
 import { isRecordId } from "@/lib/ids";
@@ -24,6 +25,7 @@ import { deleteWorkspace } from "@/lib/account";
 import { mintApiKey, revokeApiKey } from "@/lib/api/keys";
 import { CONSULT_HIDDEN_COOKIE } from "@/lib/help";
 import { importRows, importSource, type DealOptions } from "@/lib/import";
+import { cleanLayout, newStageName } from "@/lib/import-deals";
 import { openImport, startImport, undoImport, type UndoSummary } from "@/lib/import-undo";
 import { BATCH_ROWS, DUPLICATE_MODES, type BookSummary, type DuplicateMode } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
@@ -384,7 +386,7 @@ export async function importBatch(input: {
   rows: unknown[];
   duplicates: DuplicateMode;
   source: string;
-  deals: { board: string; stageMap: Record<string, unknown> } | null;
+  deals: { board: string; stageMap: Record<string, unknown>; layout?: unknown } | null;
   last: boolean;
 }): Promise<BookSummary | { error: string }> {
   const { workspace } = await requireWorkspace();
@@ -398,8 +400,11 @@ export async function importBatch(input: {
     const board = boardKind(String(input.deals.board));
     if (!board) return { error: "Choose a board for the deals." };
     const entries = Object.entries(input.deals.stageMap ?? {}).slice(0, 500);
-    const stageMap = Object.fromEntries(entries.filter(([key, id]) => key.length <= 250 && typeof id === "string" && isRecordId(id))) as Record<string, string>;
-    deals = { board, stageMap };
+    // A pick is one of the book's stages, or "new:<name>" to have the import make that stage.
+    const stageMap = Object.fromEntries(
+      entries.filter(([key, id]) => key.length <= 250 && typeof id === "string" && (isRecordId(id) || (newStageName(id) !== null && id.length <= 60))),
+    ) as Record<string, string>;
+    deals = { board, stageMap, layout: cleanLayout(input.deals.layout) };
   }
   // 5,000 rows is 25 batches or more; this leaves room for a few imports in a row.
   if (!allow(`import:${workspace.id}`, 150, HOUR_MS)) return { error: "Too many imports in the last hour. Wait a while, then try again." };
@@ -687,13 +692,40 @@ export async function saveMailAccount(formData: FormData) {
   redirect("/mail");
 }
 
+/** The images attached on the Mail page, checked by their bytes, or an error code for the page. */
+async function letterImages(formData: FormData): Promise<{ name: string; content: Buffer; type: string }[] | string> {
+  const files = formData.getAll("images").filter((value): value is File => value instanceof File && value.size > 0);
+  if (files.length > MAX_IMAGES) return "images-count";
+  let total = 0;
+  const images: { name: string; content: Buffer; type: string }[] = [];
+  const names = new Set<string>();
+  for (const [index, file] of files.entries()) {
+    if (file.size > MAX_IMAGE_BYTES) return "images-size";
+    total += file.size;
+    if (total > MAX_IMAGES_TOTAL) return "images-size";
+    const content = Buffer.from(await file.arrayBuffer());
+    const type = imageType(content);
+    if (!type) return "images-type";
+    let name = imageName(file.name, index);
+    // Two files with one name would both answer to it in the Markdown.
+    while (names.has(name)) name = `${index + 1}-${name}`;
+    names.add(name);
+    images.push({ name, content, type });
+  }
+  return images;
+}
+
 export async function sendMail(formData: FormData) {
   const session = await proWorkspace();
   if (!session) return;
+  const images = await letterImages(formData);
+  if (typeof images === "string") redirect(`/mail?box=write&error=${images}`);
   const result = await book.sendLetter(session.workspace.id, {
     to: text(formData.get("to")),
     subject: text(formData.get("subject")),
     body: text(formData.get("body")),
+    markdown: true,
+    images,
   });
   upgradeIfRefused(result);
   if (!result.ok) {

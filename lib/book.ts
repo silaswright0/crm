@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { open, seal, sealStored } from "@/lib/secret-box";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -25,6 +25,7 @@ import { companyDomain } from "@/lib/import-fields";
 import { tokenHash as webhookTokenHash } from "@/lib/tokens";
 import { deliverMail, mailDeliveryFor, mailProblems, verifyMailLogin, type MailProblem } from "@/lib/mail";
 import { checkMailHost } from "@/lib/mail-host";
+import { renderMarkdown } from "@/lib/markdown";
 import { isPro, PRO_REQUIRED } from "@/lib/plan";
 import { enqueueStageLetters, enqueueStageMoves } from "@/lib/schedule";
 import { ONBOARDING_STEPS } from "@/lib/pipelines";
@@ -1196,7 +1197,16 @@ export async function clearGoogleMail(workspaceId: string) {
 
 export async function sendLetter(
   workspaceId: string,
-  input: { to: string; subject: string; body: string; replyToId?: string | null },
+  input: {
+    to: string;
+    subject: string;
+    body: string;
+    replyToId?: string | null;
+    /** Send a formatted copy rendered from the body as Markdown (the Mail page does). */
+    markdown?: boolean;
+    /** Images to send with it, already checked (lib/markdown.ts limits). */
+    images?: { name: string; content: Buffer; type: string }[];
+  },
 ) {
   if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
   let to = input.to.trim().toLowerCase();
@@ -1221,7 +1231,17 @@ export async function sendLetter(
   const account = await mailDeliveryFor(workspaceId);
   if (!account) return err("Save a mail host before a letter can leave this book.", "host");
 
-  const delivered = await deliverMail(workspaceId, { to, subject, text: body, inReplyTo });
+  // Each image goes with the letter; one the Markdown names (![](photo.png)) shows inline there.
+  const images = (input.images ?? []).map((image, index) => ({ ...image, cid: `image${index + 1}.${randomUUID()}@musterlog` }));
+  const html = input.markdown ? renderMarkdown(body, new Map(images.map((image) => [image.name, image.cid]))) : null;
+  const delivered = await deliverMail(workspaceId, {
+    to,
+    subject,
+    text: body,
+    inReplyTo,
+    html,
+    attachments: images.map((image) => ({ filename: image.name, content: image.content, contentType: image.type, cid: image.cid })),
+  });
   if (!delivered.ok) {
     if (delivered.problem === "login") return err("Save a mail host before a letter can leave this book.", "host");
     return err(mailProblems[delivered.problem].text, delivered.problem);
@@ -1243,6 +1263,7 @@ export async function sendLetter(
       body,
       personId: person?.id ?? null,
       delivered: true,
+      attachments: images.map((image) => ({ name: image.name, size: image.content.length, type: image.type })),
     })
     .returning({ id: messages.id });
   if (!letter) return err("The letter left, but it could not be stored.");

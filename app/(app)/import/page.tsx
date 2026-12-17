@@ -1,10 +1,10 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Importer } from "@/components/importer";
 import { ImportHelp } from "@/components/help-menu";
 import { RecentImports } from "@/components/import-history";
 import { PageHeader } from "@/components/ui";
 import { db } from "@/lib/db";
-import { pipelines, stages } from "@/lib/db/schema";
+import { cards, pipelines, stages } from "@/lib/db/schema";
 import { helpLinks } from "@/lib/help";
 import { recentImports } from "@/lib/import-undo";
 import { requireWorkspace } from "@/lib/session";
@@ -22,6 +22,13 @@ export default async function ImportPage({ searchParams }: ImportProps) {
     .from(stages)
     .innerJoin(pipelines, eq(stages.pipelineId, pipelines.id))
     .where(eq(stages.workspaceId, workspace.id));
+  const dealCounts = await db
+    .select({ board: pipelines.kind, n: sql<number>`count(${cards.id})::int` })
+    .from(pipelines)
+    .leftJoin(cards, eq(cards.pipelineId, pipelines.id))
+    .where(eq(pipelines.workspaceId, workspace.id))
+    .groupBy(pipelines.kind);
+  const boardDeals = { sales: 0, onboarding: 0, ...Object.fromEntries(dealCounts.map((row) => [row.board, row.n])) };
   return (
     <div>
       <PageHeader
@@ -30,7 +37,7 @@ export default async function ImportPage({ searchParams }: ImportProps) {
       />
       <ImportHelp consultUrl={helpLinks().consultUrl} />
       <RecentImports imports={history} />
-      <Importer stages={stageOptions} board={board === "onboarding" ? "onboarding" : "sales"} />
+      <Importer stages={stageOptions} boardDeals={boardDeals} board={board === "onboarding" ? "onboarding" : "sales"} />
     </div>
   );
 }

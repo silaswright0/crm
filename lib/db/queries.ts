@@ -207,7 +207,14 @@ export const MAIL_LIST_LIMIT = 100;
 
 /** The newest letters in a folder, without their bodies: the list only shows who, what, and when.
  * Sent lists only letters the mail server accepted. */
-export async function listMessages(workspaceId: string, direction: "in" | "out", limit = MAIL_LIST_LIMIT) {
+/** A folder's letters, newest first. `query` keeps those whose subject, sender, recipients, or text
+ * contain every word of it. */
+export async function listMessages(workspaceId: string, direction: "in" | "out", limit = MAIL_LIST_LIMIT, query = "") {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  const matches = words.map((word) => {
+    const like = `%${word.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    return sql`(lower(${messages.subject}) like ${like} or lower(${messages.fromAddress}) like ${like} or lower(${messages.toAddress}) like ${like} or lower(${messages.body}) like ${like})`;
+  });
   return db
     .select({
       id: messages.id,
@@ -216,6 +223,7 @@ export async function listMessages(workspaceId: string, direction: "in" | "out",
       toAddress: messages.toAddress,
       subject: messages.subject,
       createdAt: messages.createdAt,
+      attachmentCount: sql<number>`jsonb_array_length(${messages.attachments})`,
     })
     .from(messages)
     .where(
@@ -223,6 +231,7 @@ export async function listMessages(workspaceId: string, direction: "in" | "out",
         eq(messages.workspaceId, workspaceId),
         eq(messages.direction, direction),
         direction === "out" ? eq(messages.delivered, true) : undefined,
+        ...matches,
       ),
     )
     .orderBy(desc(messages.createdAt))

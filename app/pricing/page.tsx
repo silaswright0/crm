@@ -9,7 +9,7 @@ import { appHref } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
-const description = `MusterLog is free for boards, contacts, and import. Pro adds mail, automations, an AI assistant, and the API for CA$${PRO_MONTHLY} a month or CA$${PRO_YEARLY} a year.`;
+const description = `MusterLog is free for boards, contacts, and import. Pro adds mail, automations, an MCP server for your own AI assistant, and the API for CA$${PRO_MONTHLY} a month or CA$${PRO_YEARLY} a year.`;
 
 export const metadata: Metadata = {
   title: `Pricing: a CRM from CA$${PRO_MONTHLY} a month`,
@@ -55,7 +55,7 @@ export default function PricingPage() {
         </div>
         <div className="mx-auto max-w-6xl px-6 pb-14 pt-12 sm:px-10">
           <h1 className="font-sign text-[clamp(3rem,8vw,5.5rem)] leading-[0.88] tracking-[-0.05em]">Pricing</h1>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-sign-muted">Start free. Upgrade when you want mail, automations, and the assistant.</p>
+          <p className="mt-5 max-w-xl text-lg leading-8 text-sign-muted">Start free. Upgrade when you want mail, automations, and MCP access for your assistant.</p>
         </div>
       </section>
 

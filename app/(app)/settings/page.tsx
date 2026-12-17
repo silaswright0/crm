@@ -16,13 +16,24 @@ const tiers = [
     id: "free",
     name: "Free",
     prices: ["Free"],
-    points: ["The book and both boards", "People and organizations", "Mail, Automations, and MCP stay locked"],
+    points: [
+      "Sales and onboarding boards",
+      "People, organizations, notes, and next actions",
+      "Import from spreadsheets, other CRMs, and phones",
+      "Quiet-deal alerts, a daily quiet-deal email, and a calendar feed of next steps",
+    ],
   },
   {
     id: "pro",
     name: "Pro",
     prices: ["$7.99 CAD / month", "$79.99 CAD / year"],
-    points: ["Everything in Free", "Mail leaves this book", "Automations and the MCP door"],
+    points: [
+      "Everything in Free",
+      "Send and read mail from your own mailbox, filed on each person's timeline",
+      "Automations: letters and card moves by stage, and website forms that add cards",
+      "Quiet-deal digests to Slack, Teams, or a webhook; Calendly and Cal.com bookings",
+      "An MCP server for your own AI assistant, and a REST API",
+    ],
   },
 ] as const;
 
@@ -238,7 +249,7 @@ export default async function SettingsPage({
           <section>
             <h2 className="font-sign text-2xl tracking-[-0.03em]">Imports</h2>
             <p className="mt-1 text-sm text-muted">
-              The last week&apos;s imports. Each can be undone for 24 hours. <Link href="/import" className="underline underline-offset-2 hover:text-ink">Import more</Link>
+              Imports from the last 24 hours, each of which can be undone. After 24 hours the import&apos;s record is deleted and what it added stays as ordinary records. <Link href="/import" className="underline underline-offset-2 hover:text-ink">Import more</Link>
             </p>
             <RecentImports imports={history} bare />
           </section>
