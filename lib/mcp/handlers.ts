@@ -285,13 +285,14 @@ const handlers: Record<string, (workspaceId: string, args: Record<string, unknow
     const saved = Boolean(account?.host && account.fromAddress);
     return {
       ready: Boolean(delivery),
-      source: saved ? "book" : delivery ? "server" : null,
+      source: account?.microsoftEmail ? "microsoft" : saved ? "book" : delivery ? "server" : null,
       host: saved ? account?.host : (delivery?.host ?? null),
       port: saved ? account?.port : (delivery?.port ?? null),
       username: saved ? (account?.username ?? null) : (delivery?.username ?? null),
       fromAddress: saved ? account?.fromAddress : (delivery?.fromAddress ?? null),
       hasPassword: account?.hasPassword ?? false,
       googleEmail: account?.googleEmail ?? null,
+      microsoftEmail: account?.microsoftEmail ?? null,
     };
   },
   async save_mail_host(workspaceId, args) {

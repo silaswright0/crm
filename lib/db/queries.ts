@@ -197,6 +197,7 @@ export async function getMailAccount(workspaceId: string) {
       fromAddress: mailAccounts.fromAddress,
       hasPassword: sql<boolean>`${mailAccounts.password} <> ''`,
       googleEmail: mailAccounts.googleEmail,
+      microsoftEmail: mailAccounts.microsoftEmail,
     })
     .from(mailAccounts)
     .where(eq(mailAccounts.workspaceId, workspaceId));

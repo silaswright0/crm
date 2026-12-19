@@ -7,13 +7,14 @@ import { requireWorkspace } from "@/lib/session";
 import { DeskGate } from "@/components/desk";
 import { MailSetup } from "@/components/mail-setup";
 import { providerByKey, providerForHost } from "@/lib/mail-providers";
+import { microsoftMailConfigured, outlookNotice } from "@/lib/microsoft-mail";
 import { MailCompose } from "@/components/mail-compose";
 import { PageHeader, fieldClass } from "@/components/ui";
 
 export default async function MailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string; letter?: string; error?: string; provider?: string; q?: string }>;
+  searchParams: Promise<{ box?: string; letter?: string; error?: string; provider?: string; q?: string; microsoft?: string }>;
 }) {
   const { workspace } = await requireWorkspace();
   const params = await searchParams;
@@ -23,6 +24,12 @@ export default async function MailPage({
     mailDeliveryFor(workspace.id),
   ]);
   const from = delivery?.fromAddress ?? null;
+  const outlook = {
+    email: account?.microsoftEmail ?? null,
+    ready: microsoftMailConfigured(),
+    through: delivery?.source === "microsoft",
+    notice: outlookNotice(params.microsoft),
+  };
   // Errors from saving the mailbox settings (the login is tested before they are kept).
   const hostProblem = params.error && isMailProblem(params.error) ? { key: params.error, ...mailProblems[params.error] } : null;
   const savedProvider = providerForHost(account?.host);
@@ -33,7 +40,7 @@ export default async function MailPage({
       <div>
         <PageHeader title="Mail" lede="Connect a mailbox to send and read mail from this book." />
         <DeskGate locked={!paid}>
-          <MailSetup account={account} paid={paid} connectedFrom={null} hostProblem={hostProblem} provider={triedProvider} />
+          <MailSetup account={account} paid={paid} connectedFrom={null} hostProblem={hostProblem} provider={triedProvider} outlook={outlook} />
         </DeskGate>
       </div>
     );
@@ -63,7 +70,7 @@ export default async function MailPage({
           <Folder href="/mail?box=config" label="Config" active={box === "config"} />
         </div>
         {box === "config" ? (
-          <MailSetup account={account} paid={paid} connectedFrom={from} hostProblem={hostProblem} provider={triedProvider} />
+          <MailSetup account={account} paid={paid} connectedFrom={from} hostProblem={hostProblem} provider={triedProvider} outlook={outlook} />
         ) : box === "write" ? (
           <div className="space-y-3">
             {sendProblem ? <MailProblemNote problem={sendProblem} /> : null}

@@ -206,7 +206,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     slug: "mail",
     group: "Pro features",
     title: "Connecting your mailbox",
-    summary: "Send and read mail from your own address, with an app password.",
+    summary: "Send and read mail from your own address.",
     body: () => (
       <>
         <P>
@@ -229,10 +229,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
         />
         <H2>Reading your inbox</H2>
         <P>Reading mail needs IMAP turned on in your provider&apos;s settings. In Gmail: Settings → See all settings → Forwarding and POP/IMAP.</P>
-        <H2>Not supported yet</H2>
+        <H2>Outlook and Microsoft 365</H2>
         <P>
-          Outlook.com, Hotmail, and Microsoft 365. Microsoft no longer offers app passwords for these, and MusterLog does not support
-          Microsoft sign-in yet.
+          Outlook.com, Hotmail, and Microsoft 365 do not take an app password. On the Mail page, use <Ui>Sign in with Microsoft</Ui>. A work
+          account may ask a Microsoft 365 admin to approve MusterLog for the organization first. After that, each person signs in on their own.
+          The button is there once the server has a Microsoft app, which is set up by whoever runs MusterLog.
         </P>
         <H2>Common problems</H2>
         <List>

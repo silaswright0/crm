@@ -20,7 +20,7 @@ export const PLAN_ROWS: { feature: string; free: boolean; pro: boolean }[] = [
 export const COMMON_QUESTIONS: { q: string; a: string }[] = [
   { q: "Is there a free plan?", a: "Yes. The boards, people, organizations, and import are free for as long as you like. Pro adds mail, automations, MCP access for your own AI assistant, and the API." },
   { q: "Can I bring my contacts from another CRM or a spreadsheet?", a: "Yes. Import reads CSV, Excel, vCard, and JSON, recognizes the columns most tools export, and shows you a preview before anything is saved." },
-  { q: "Which email providers work?", a: "Any provider that offers SMTP with an app password: Gmail and Google Workspace, iCloud, Fastmail, Yahoo, Zoho, and most others. Outlook.com and Microsoft 365 are not supported yet." },
+  { q: "Which email providers work?", a: "Gmail and Google Workspace, iCloud, Fastmail, Yahoo, Zoho, and most others, with an app password. Outlook.com and Microsoft 365 use Sign in with Microsoft on the Mail page, once the server has a Microsoft app." },
   { q: "Will you help me move over?", a: "Yes, free. Book a setup call and we'll bring your contacts and deals across with you, set up your stages, and connect your mailbox." },
   { q: "Can I cancel any time?", a: "Yes. Cancel from Settings and Pro stays on until the end of the period you paid for. Your data stays, and you can download all of it as one file." },
   { q: "Do I need to install anything?", a: "No. MusterLog runs in your browser. It does not include an AI of its own: if you use Claude or another assistant that supports MCP, you can connect it to your book." },

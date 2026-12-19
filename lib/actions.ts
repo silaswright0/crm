@@ -668,6 +668,14 @@ export async function disconnectGoogleMail() {
   redirect("/mail?box=config");
 }
 
+export async function disconnectMicrosoftMail() {
+  const session = await proWorkspace();
+  if (!session) return;
+  await book.clearMicrosoftMail(session.workspace.id);
+  refresh();
+  redirect("/mail?box=config");
+}
+
 export async function saveMailAccount(formData: FormData) {
   const session = await proWorkspace();
   if (!session) return;

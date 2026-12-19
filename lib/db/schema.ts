@@ -241,6 +241,8 @@ export const mailAccounts = pgTable("mail_accounts", {
   password: text("password").notNull().default(""),
   googleEmail: text("google_email"),
   googleRefreshToken: text("google_refresh_token"),
+  microsoftEmail: text("microsoft_email"),
+  microsoftRefreshToken: text("microsoft_refresh_token"),
   fromAddress: text("from_address").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

@@ -36,8 +36,9 @@ export default function PrivacyPage() {
           for you.
         </p>
         <p>
-          <strong>Your mailbox settings.</strong> If you connect a mailbox, its server, username, and app password. The password is
-          encrypted at rest (AES-256-GCM) and used only to send and read mail for your workspace.
+          <strong>Your mailbox settings.</strong> If you connect a mailbox, its server, username, and app password, or the Microsoft
+          sign-in for an Outlook mailbox. The password and the Microsoft sign-in are encrypted at rest (AES-256-GCM) and used only to send
+          and read mail for your workspace.
         </p>
         <p>
           <strong>Billing.</strong> If you subscribe to Pro, Stripe handles your payment details. We keep only Stripe&apos;s customer and
@@ -69,7 +70,7 @@ export default function PrivacyPage() {
           <li>Our hosting provider, which runs the servers and stores the database.</li>
           <li>Stripe, for subscription payments.</li>
           <li>Our email delivery provider, for account emails such as password resets.</li>
-          <li>The mail provider you connect (for example Gmail or iCloud), when MusterLog sends or reads mail for you.</li>
+          <li>The mail provider you connect (for example Gmail, iCloud, or Microsoft), when MusterLog sends or reads mail for you.</li>
           <li>
             Services you choose to connect: the Slack, Microsoft Teams, or webhook address a quiet-deal digest goes to (deal, organization, and
             stage names), the calendar app that reads your next-steps link, and the booking page (Calendly or Cal.com) that sends us new

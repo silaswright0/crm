@@ -1,5 +1,6 @@
-import { disconnectGoogleMail, saveMailAccount } from "@/lib/actions";
+import { disconnectGoogleMail, disconnectMicrosoftMail, saveMailAccount } from "@/lib/actions";
 import { MAIL_PROVIDERS, type MailProvider } from "@/lib/mail-providers";
+import type { outlookNotice } from "@/lib/microsoft-mail";
 import { PendingButton } from "@/components/pending-button";
 import { buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
@@ -10,7 +11,17 @@ type Account = {
   fromAddress: string;
   hasPassword: boolean;
   googleEmail: string | null;
+  microsoftEmail: string | null;
 } | null;
+
+type Outlook = {
+  email: string | null;
+  /** The server has a Microsoft app, so the sign-in button can run. */
+  ready: boolean;
+  /** This book's mail is leaving through Outlook now. */
+  through: boolean;
+  notice: ReturnType<typeof outlookNotice>;
+};
 
 type Problem = { key: string; label: string; text: string } | null;
 
@@ -25,6 +36,7 @@ export function MailSetup({
   connectedFrom,
   hostProblem,
   provider,
+  outlook,
 }: {
   account: Account;
   paid: boolean;
@@ -33,18 +45,20 @@ export function MailSetup({
   hostProblem: Problem;
   /** The provider of the host just tried (or saved), for "make an app password here" hints. */
   provider: MailProvider | null;
+  outlook: Outlook;
 }) {
   const googleEmail = account?.googleEmail ?? null;
-  // After a failed first try nothing is saved yet, so start again from the provider's host and port.
-  const hostDefault = account?.host || (hostProblem && provider ? provider.host : "");
-  const portDefault = account?.host ? account.port : hostProblem && provider ? provider.port : 587;
+  // A Microsoft-only row stores a placeholder host. Leave the SMTP fields blank until a password is saved.
+  const smtpHost = account?.hasPassword ? account.host : "";
+  const hostDefault = smtpHost || (hostProblem && provider ? provider.host : "");
+  const portDefault = smtpHost ? account?.port : hostProblem && provider ? provider.port : 587;
 
   return (
     <div className="max-w-3xl space-y-6">
       {connectedFrom ? (
         <Callout tone="ok">
           Connected. Mail leaves from <span className="font-medium">{connectedFrom}</span>
-          {googleEmail ? " through Google." : account?.host ? ` through ${account.host}.` : "."}
+          {outlook.through ? " through Outlook." : googleEmail ? " through Google." : account?.host ? ` through ${account.host}.` : "."}
         </Callout>
       ) : paid ? (
         <Callout tone="todo">
@@ -70,9 +84,64 @@ export function MailSetup({
         <section className="border border-line p-5">
           <h2 className="font-sign text-2xl leading-tight tracking-[-0.03em]">Your mail provider</h2>
           <p className="mt-3 text-sm leading-6 text-muted">
-            Enter your provider&apos;s SMTP settings. If your account uses two-step verification, use an <span className="text-ink">app password</span>{" "}
-            from your provider, not your normal password.
+            {outlook.ready || outlook.email ? (
+              <>
+                Outlook and Microsoft 365 use the sign-in below. Every other provider uses SMTP. With two-step verification, use an{" "}
+                <span className="text-ink">app password</span>, not your normal password.
+              </>
+            ) : (
+              <>
+                Enter your provider&apos;s SMTP settings. If your account uses two-step verification, use an{" "}
+                <span className="text-ink">app password</span> from your provider, not your normal password.
+              </>
+            )}
           </p>
+
+          {outlook.ready || outlook.email ? (
+            <div className="mt-5 border-t border-line pt-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm text-ink">Outlook, Microsoft 365</p>
+                  <p className="mt-1 text-sm leading-6 text-muted">
+                    {outlook.email ? (
+                      <>
+                        Signed in as <span className="break-all text-ink">{outlook.email}</span>.
+                      </>
+                    ) : (
+                      "Sign in with Microsoft. No password to paste."
+                    )}
+                  </p>
+                  {outlook.notice ? (
+                    outlook.notice.tone === "todo" ? (
+                      <p className="mt-2 border-l-4 border-caution-line bg-caution px-3 py-2 text-sm leading-6 text-caution-ink">{outlook.notice.text}</p>
+                    ) : (
+                      <p className="mt-2 text-sm leading-6 text-muted">{outlook.notice.text}</p>
+                    )
+                  ) : null}
+                </div>
+                {paid ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+                    {outlook.notice?.key === "admin" && outlook.ready ? (
+                      <a href="/api/microsoft/mail/admin" className="text-sm text-ink underline underline-offset-2 hover:text-lacquer">
+                        Admin approval
+                      </a>
+                    ) : null}
+                    {outlook.email ? (
+                      <form action={disconnectMicrosoftMail}>
+                        <button type="submit" className={ghostClass}>
+                          Disconnect
+                        </button>
+                      </form>
+                    ) : outlook.ready ? (
+                      <a href="/api/microsoft/mail" className={`${ghostClass} inline-block`}>
+                        Sign in with Microsoft
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <details className="mt-4 border border-line bg-paper-2 text-sm">
             <summary className="cursor-pointer px-3 py-2 text-ink">Settings for Gmail, iCloud, Fastmail, Yahoo, and Zoho</summary>
@@ -98,8 +167,10 @@ export function MailSetup({
                 </tbody>
               </table>
               <p className="mt-3 leading-6 text-muted">
-                The username is your full email address. Outlook.com and Microsoft 365 no longer accept passwords from other apps, so
-                they cannot be connected here yet.
+                The username is your full email address.{" "}
+                {outlook.ready
+                  ? "Outlook and Microsoft 365 use the Microsoft sign-in above, not a password."
+                  : "Outlook and Microsoft 365 need a Microsoft sign-in, which is not set up on this server yet."}
               </p>
             </div>
           </details>
@@ -120,7 +191,7 @@ export function MailSetup({
                 <Field
                   label="Username"
                   name="username"
-                  defaultValue={account?.username ?? ""}
+                  defaultValue={account?.hasPassword ? (account.username ?? "") : ""}
                   placeholder="you@example.com"
                   autoComplete="off"
                 />
@@ -140,7 +211,7 @@ export function MailSetup({
                 placeholder="Your Name <you@example.com>"
               />
               <PendingButton className={buttonClass} pending="Checking the login…">
-                {account?.host ? "Save changes" : "Connect mailbox"}
+                {account?.hasPassword ? "Save changes" : "Connect mailbox"}
               </PendingButton>
               <p className="text-xs text-muted">Saving signs in to your provider once to check the details. A wrong password can take a few seconds to come back.</p>
             </fieldset>

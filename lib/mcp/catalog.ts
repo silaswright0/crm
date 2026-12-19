@@ -213,7 +213,7 @@ export const mcpTools: McpToolDef[] = [
     { itemId: idField("Checklist item id.") },
     ["itemId"],
   ),
-  tool("Mail", "get_mail_host", "The mail host for this book. The password and any Google token are not returned.", false),
+  tool("Mail", "get_mail_host", "The mail host for this book. The password and any Google or Microsoft token are not returned.", false),
   tool(
     "Mail",
     "save_mail_host",

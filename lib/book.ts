@@ -24,6 +24,7 @@ import { isRecordId } from "@/lib/ids";
 import { companyDomain } from "@/lib/import-fields";
 import { tokenHash as webhookTokenHash } from "@/lib/tokens";
 import { deliverMail, mailDeliveryFor, mailProblems, verifyMailLogin, type MailProblem } from "@/lib/mail";
+import { OUTLOOK_HOST } from "@/lib/microsoft-mail";
 import { checkMailHost } from "@/lib/mail-host";
 import { renderMarkdown } from "@/lib/markdown";
 import { isPro, PRO_REQUIRED } from "@/lib/plan";
@@ -1191,6 +1192,86 @@ export async function clearGoogleMail(workspaceId: string) {
   await db
     .update(mailAccounts)
     .set({ googleEmail: null, googleRefreshToken: null, updatedAt: new Date() })
+    .where(eq(mailAccounts.workspaceId, workspaceId));
+  return ok({ cleared: true });
+}
+
+export async function saveMicrosoftMail(workspaceId: string, input: { email: string; refreshToken: string }) {
+  if (!(await isPro(workspaceId))) return err(PRO_REQUIRED, "pro");
+  const email = input.email.trim().toLowerCase();
+  if (!isEmail(email) || !input.refreshToken) return err("Microsoft did not return a mailbox.", "invalid");
+
+  const [existing] = await db
+    .select({
+      fromAddress: mailAccounts.fromAddress,
+      password: mailAccounts.password,
+      host: mailAccounts.host,
+      port: mailAccounts.port,
+      username: mailAccounts.username,
+    })
+    .from(mailAccounts)
+    .where(eq(mailAccounts.workspaceId, workspaceId));
+  const fromAddress = existing?.fromAddress || email;
+  let keepSmtp = false;
+  if (existing?.password) {
+    try {
+      keepSmtp = Boolean(open(existing.password));
+    } catch {
+      keepSmtp = true;
+    }
+  }
+
+  await db
+    .insert(mailAccounts)
+    .values({
+      workspaceId,
+      host: keepSmtp && existing?.host ? existing.host : OUTLOOK_HOST,
+      port: keepSmtp && existing ? existing.port : 587,
+      username: keepSmtp ? existing?.username : email,
+      password: sealStored("", existing?.password),
+      fromAddress,
+      googleEmail: null,
+      googleRefreshToken: null,
+      microsoftEmail: email,
+      microsoftRefreshToken: seal(input.refreshToken),
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: mailAccounts.workspaceId,
+      set: {
+        host: keepSmtp && existing?.host ? existing.host : OUTLOOK_HOST,
+        port: keepSmtp && existing ? existing.port : 587,
+        username: keepSmtp ? existing?.username : email,
+        fromAddress,
+        googleEmail: null,
+        googleRefreshToken: null,
+        microsoftEmail: email,
+        microsoftRefreshToken: seal(input.refreshToken),
+        updatedAt: new Date(),
+      },
+    });
+  return ok({ email });
+}
+
+export async function clearMicrosoftMail(workspaceId: string) {
+  const [row] = await db
+    .select({ host: mailAccounts.host, password: mailAccounts.password, googleRefreshToken: mailAccounts.googleRefreshToken })
+    .from(mailAccounts)
+    .where(eq(mailAccounts.workspaceId, workspaceId));
+  if (!row) return ok({ cleared: true });
+  let password = "";
+  try {
+    password = open(row.password);
+  } catch {
+    password = "unreadable";
+  }
+  if (row.host === OUTLOOK_HOST && !password && !row.googleRefreshToken) {
+    await db.delete(mailAccounts).where(eq(mailAccounts.workspaceId, workspaceId));
+    return ok({ cleared: true });
+  }
+  await db
+    .update(mailAccounts)
+    .set({ microsoftEmail: null, microsoftRefreshToken: null, updatedAt: new Date() })
     .where(eq(mailAccounts.workspaceId, workspaceId));
   return ok({ cleared: true });
 }

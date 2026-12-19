@@ -8,6 +8,7 @@ import { mailAccounts, messages, people, type LetterAttachment } from "@/lib/db/
 import { emailAddress } from "@/lib/format";
 import { googleMailboxToken } from "@/lib/google-mail";
 import { IMAP_PORT, mailPortAllowed, pinMailHost } from "@/lib/mail-host";
+import { microsoftMailboxToken } from "@/lib/microsoft-mail";
 import { isPro } from "@/lib/plan";
 import { isSealed, open, seal } from "@/lib/secret-box";
 
@@ -18,8 +19,8 @@ export type MailDelivery = {
   password: string;
   fromAddress: string;
   refreshToken: string | null;
-  /** google: the book's Google sign-in. book: a host the book saved. server: this server's SMTP_* settings. */
-  source: "google" | "book" | "server";
+  /** google: a book's Google sign-in. microsoft: Outlook through Graph. book: a host the book saved. server: this server's SMTP_* settings. */
+  source: "google" | "microsoft" | "book" | "server";
 };
 
 /** In production the server's own SMTP account is only lent to books when SMTP_SHARED=1. */
@@ -29,17 +30,31 @@ function serverSmtpShared() {
 
 export async function mailDeliveryFor(workspaceId: string): Promise<MailDelivery | null> {
   const [row] = await db.select().from(mailAccounts).where(eq(mailAccounts.workspaceId, workspaceId));
-  if (row && (!isSealed(row.password) || !isSealed(row.googleRefreshToken))) {
+  if (row && (!isSealed(row.password) || !isSealed(row.googleRefreshToken) || !isSealed(row.microsoftRefreshToken))) {
     await db
       .update(mailAccounts)
       .set({
         password: isSealed(row.password) ? row.password : seal(row.password),
         googleRefreshToken: !row.googleRefreshToken || isSealed(row.googleRefreshToken) ? row.googleRefreshToken : seal(row.googleRefreshToken),
+        microsoftRefreshToken:
+          !row.microsoftRefreshToken || isSealed(row.microsoftRefreshToken) ? row.microsoftRefreshToken : seal(row.microsoftRefreshToken),
       })
       .where(eq(mailAccounts.workspaceId, workspaceId));
   }
   const password = readSecret(row?.password);
   const refreshToken = row?.googleRefreshToken ? readSecret(row.googleRefreshToken) : "";
+  const microsoftToken = row?.microsoftRefreshToken ? readSecret(row.microsoftRefreshToken) : "";
+  if (row?.microsoftRefreshToken && row.microsoftEmail && microsoftToken) {
+    return {
+      host: "outlook.office365.com",
+      port: 587,
+      username: row.microsoftEmail,
+      password,
+      fromAddress: row.fromAddress || row.microsoftEmail,
+      refreshToken: microsoftToken,
+      source: "microsoft",
+    };
+  }
   if (row?.googleRefreshToken && row.googleEmail && refreshToken) {
     return {
       host: "smtp.gmail.com",
@@ -95,7 +110,15 @@ export const mailProblems = {
   },
   "basic-auth-off": {
     label: "Passwords not accepted",
-    text: "This provider no longer lets other apps sign in with a password or app password (Outlook.com and Microsoft 365 work this way). It cannot be connected here yet.",
+    text: "This provider no longer lets other apps sign in with a password. Outlook and Microsoft 365 use the Microsoft sign-in on this page.",
+  },
+  microsoft: {
+    label: "Microsoft sign-in expired",
+    text: "Microsoft stopped accepting this book's sign-in. In Config, disconnect Outlook and sign in again.",
+  },
+  "microsoft-scope": {
+    label: "Mailbox access missing",
+    text: "Microsoft did not allow this book to open the mailbox. In Config, disconnect Outlook and sign in again, and accept mail access.",
   },
   google: {
     label: "Google sign-in expired",
@@ -192,6 +215,7 @@ export async function deliverMail(
     console.log(`[staging, letter not sent] to=${input.to} subject=${input.subject}`);
     return { ok: true };
   }
+  if (account.source === "microsoft") return deliverMicrosoft(workspaceId, account, input);
 
   const ready = await mailTransport(account);
   if (!ready.ok) return ready;
@@ -256,6 +280,7 @@ async function syncMailboxNow(workspaceId: string): Promise<SyncResult> {
     if (!account.refreshToken && (!account.username || !account.password)) {
       return { ok: false, problem: "login" };
     }
+    if (account.source === "microsoft") return syncMicrosoft(workspaceId, account);
 
     const client = await connectImap(account);
     if (!client.ok) return client;
@@ -286,6 +311,157 @@ async function syncMailboxNow(workspaceId: string): Promise<SyncResult> {
     console.error("mailbox sync failed", problem);
     return { ok: false, problem };
   }
+}
+
+/** Graph, not SMTP. Many Microsoft 365 tenants turn IMAP off, and a password is no longer accepted. */
+async function deliverMicrosoft(
+  workspaceId: string,
+  account: MailDelivery,
+  input: {
+    to: string;
+    subject: string;
+    text: string;
+    inReplyTo?: string | null;
+    html?: string | null;
+    attachments?: { filename: string; content: Buffer; contentType: string; cid?: string }[];
+  },
+) {
+  const granted = await microsoftAccess(workspaceId, account);
+  if (!granted.ok) return granted;
+  try {
+    const transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+    const built = await transport.sendMail({
+      from: account.fromAddress,
+      to: input.to,
+      subject: input.subject,
+      text: input.text,
+      ...(input.html ? { html: input.html } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+      ...(input.inReplyTo ? { inReplyTo: input.inReplyTo, references: input.inReplyTo } : {}),
+    });
+    transport.close();
+    const mime = Buffer.isBuffer(built.message) ? built.message : Buffer.from(String(built.message ?? ""));
+    if (mime.length < 1 || mime.length > 3_500_000) return { ok: false as const, problem: "send" as const };
+    const response = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
+      method: "POST",
+      headers: { authorization: `Bearer ${granted.accessToken}`, "content-type": "text/plain" },
+      body: mime.toString("base64"),
+    });
+    if (!response.ok) throw await graphError(response);
+    return { ok: true as const };
+  } catch (error) {
+    const problem = outlookProblem(error, "send");
+    console.error("letter refused", problem);
+    return { ok: false as const, problem: problem === "read" ? "send" : problem };
+  }
+}
+
+async function syncMicrosoft(workspaceId: string, account: MailDelivery): Promise<SyncResult> {
+  const granted = await microsoftAccess(workspaceId, account);
+  if (!granted.ok) return granted;
+  try {
+    const known = await knownExternalIds(workspaceId);
+    const peopleByEmail = await peopleInBook(workspaceId);
+    let added = await pullGraphFolder(granted.accessToken, "inbox", "in", workspaceId, account.fromAddress, known, peopleByEmail);
+    added += await pullGraphFolder(granted.accessToken, "sentitems", "out", workspaceId, account.fromAddress, known, peopleByEmail);
+    return { ok: true, added };
+  } catch (error) {
+    const problem = outlookProblem(error, "read");
+    console.error("mailbox sync failed", problem);
+    return { ok: false, problem };
+  }
+}
+
+async function microsoftAccess(workspaceId: string, account: MailDelivery) {
+  if (!account.refreshToken) return { ok: false as const, problem: "microsoft" as const };
+  const granted = await microsoftMailboxToken(account.refreshToken);
+  if (!granted.ok) return granted;
+  if (granted.refreshToken !== account.refreshToken) {
+    await db
+      .update(mailAccounts)
+      .set({ microsoftRefreshToken: seal(granted.refreshToken), updatedAt: new Date() })
+      .where(eq(mailAccounts.workspaceId, workspaceId));
+  }
+  return { ok: true as const, accessToken: granted.accessToken };
+}
+
+async function pullGraphFolder(
+  accessToken: string,
+  folder: "inbox" | "sentitems",
+  direction: "in" | "out",
+  workspaceId: string,
+  ours: string,
+  known: Set<string>,
+  peopleByEmail: Map<string, string>,
+) {
+  const url = new URL(`https://graph.microsoft.com/v1.0/me/mailFolders/${folder}/messages`);
+  url.searchParams.set("$top", String(RECENT));
+  url.searchParams.set("$select", "id,internetMessageId");
+  url.searchParams.set("$orderby", direction === "out" ? "sentDateTime desc" : "receivedDateTime desc");
+  const response = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  if (response.status === 404) return 0;
+  if (!response.ok) throw await graphError(response);
+  const json = (await response.json()) as { value?: { id?: unknown; internetMessageId?: unknown }[] };
+  const items = Array.isArray(json.value) ? json.value : [];
+  let stored = 0;
+  for (const item of items) {
+    if (stored >= NEW_PER_FOLDER) break;
+    if (typeof item.id !== "string") continue;
+    const externalId = graphExternalId(item.internetMessageId, item.id);
+    if (known.has(externalId)) continue;
+    const mime = await fetch(`https://graph.microsoft.com/v1.0/me/messages/${encodeURIComponent(item.id)}/$value`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (!mime.ok) continue;
+    const source = Buffer.from(await mime.arrayBuffer()).subarray(0, 1_000_000);
+    const saved = await storeLetter({
+      workspaceId,
+      direction,
+      ours,
+      externalId,
+      envelope: undefined,
+      internalDate: undefined,
+      source,
+      peopleByEmail,
+    });
+    if (saved) {
+      known.add(externalId);
+      stored += 1;
+    }
+  }
+  return stored;
+}
+
+function graphExternalId(internetMessageId: unknown, id: string) {
+  if (typeof internetMessageId === "string" && internetMessageId.trim()) {
+    const value = internetMessageId.trim();
+    const token = value.includes("<") ? value : value.includes("@") ? `<${value}>` : value;
+    return `ms:${token}`;
+  }
+  return `ms:${id}`;
+}
+
+async function graphError(response: Response) {
+  const body = (await response.text()).slice(0, 500);
+  return Object.assign(new Error(body || `Microsoft Graph ${response.status}`), { status: response.status, response: body });
+}
+
+/** Microsoft's token and Graph errors, named for Outlook rather than the Google sign-in path. */
+export function outlookProblem(error: unknown, fallback: MailProblem | "read"): MailProblem | "read" {
+  const response =
+    error && typeof error === "object" && "response" in error && typeof error.response === "string" ? error.response : "";
+  const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 0;
+  const message = error instanceof Error ? error.message : "";
+  const blob = `${response}\n${message}`;
+  if (/invalid_grant|AADSTS70008|AADSTS50173|AADSTS700082|token has been expired or revoked/i.test(blob)) return "microsoft";
+  if (status === 403 || /ErrorAccessDenied|Authorization_RequestDenied|ErrorInsufficientPermissions|AADSTS65001/i.test(blob)) {
+    return "microsoft-scope";
+  }
+  const classified = classifyMailError(error);
+  if (classified === "google" || classified === "google-scope" || classified === "password" || classified === "second-factor" || classified === "basic-auth-off") {
+    return "microsoft";
+  }
+  return classified === "read" ? fallback : classified;
 }
 
 function imapHosts(host: string) {
@@ -562,6 +738,7 @@ async function storeLetter(input: {
   let subject = (input.envelope?.subject || "(no subject)").slice(0, 500);
   let body = "";
   let when = messageDate(input.envelope?.date, input.internalDate);
+  let attachments = input.attachments ?? [];
 
   if (input.source) {
     try {
@@ -571,6 +748,16 @@ async function storeLetter(input: {
       subject = (parsed.subject || subject).slice(0, 500);
       body = (parsed.text || "").replace(/\u0000/g, "").slice(0, 20000);
       if (parsed.date) when = messageDate(parsed.date, when);
+      if (!input.attachments) {
+        attachments = parsed.attachments
+          .filter((part) => part.contentDisposition === "attachment" || (Boolean(part.filename) && part.contentDisposition !== "inline"))
+          .slice(0, 20)
+          .map((part) => ({
+            name: (part.filename || "attachment").slice(0, 200),
+            size: Math.max(0, part.size || part.content?.length || 0),
+            type: (part.contentType || "application/octet-stream").split(";")[0].toLowerCase().slice(0, 100),
+          }));
+      }
     } catch (error) {
       console.error("letter parse skipped", error instanceof Error ? error.message : "unknown");
     }
@@ -596,7 +783,7 @@ async function storeLetter(input: {
       delivered: input.direction === "out",
       externalId: input.externalId,
       createdAt: when,
-      attachments: input.attachments ?? [],
+      attachments,
     })
     .onConflictDoNothing({ target: [messages.workspaceId, messages.externalId] });
   return true;

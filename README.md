@@ -26,7 +26,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 - Privacy policy and terms at `/privacy` and `/terms`, filled in from `LEGAL_NAME`, `CONTACT_EMAIL`, and `LEGAL_JURISDICTION`
 - Settings opens Stripe Checkout to start Pro and Stripe's billing portal to change or cancel it
 
-**Connecting a mailbox:** each book saves its provider's SMTP settings on the Mail page. Accounts with two-step verification (Gmail, Google Workspace, iCloud, Fastmail, Yahoo, Zoho) use an app password from the provider. There is no "Sign in with Google": it needs Google's restricted-scope review and a yearly paid security assessment, so it is not offered.
+**Connecting a mailbox:** each book saves its provider's SMTP settings on the Mail page. Accounts with two-step verification (Gmail, Google Workspace, iCloud, Fastmail, Yahoo, Zoho) use an app password from the provider. Outlook.com and Microsoft 365 use **Sign in with Microsoft** once `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` are set. There is no "Sign in with Google": it needs Google's restricted-scope review and a yearly paid security assessment, so it is not offered.
 
 ## Running it
 
