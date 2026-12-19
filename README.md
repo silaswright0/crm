@@ -22,7 +22,7 @@ Built with Next.js 16, Postgres 16 (Drizzle), and Auth.js. It runs as two contai
 **Accounts**
 
 - Email and password sign-in, with password reset by email
-- Settings: change password, download all workspace data as JSON, delete the account
+- Settings: change password, secure mode (do not keep the sign-in cookie after the browser closes), download all workspace data as JSON, delete the account
 - Privacy policy and terms at `/privacy` and `/terms`, filled in from `LEGAL_NAME`, `CONTACT_EMAIL`, and `LEGAL_JURISDICTION`
 - Settings opens Stripe Checkout to start Pro and Stripe's billing portal to change or cancel it
 
@@ -53,6 +53,7 @@ It is built for **one web process**. Rate limits, the mailbox sync cache, and th
 - Mailbox passwords and Google tokens are encrypted at rest (AES-256-GCM). MCP tokens, API keys, webhook tokens, and password reset links are stored only as SHA-256 hashes; a token is shown once, when it is made.
 - Mail hosts a book saves must resolve to public addresses on mail ports, and passwords only travel over TLS.
 - A password reset signs out every session that signed in before it.
+- By default the sign-in cookie lasts 30 days. Secure mode in Settings makes it a session cookie, so the next browser session asks for the password again.
 
 ## License
 

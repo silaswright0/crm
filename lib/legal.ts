@@ -24,4 +24,4 @@ export function legalDetails() {
 }
 
 /** Change this when the policy or the terms change, and say what changed on the page. */
-export const LEGAL_UPDATED = "December 2, 2026";
+export const LEGAL_UPDATED = "December 19, 2026";

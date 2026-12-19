@@ -53,7 +53,9 @@ export default function PrivacyPage() {
       <Section title="Cookies">
         <p>
           We use only the cookies the service needs: one to keep you signed in, and short-lived ones that hold a newly made access token
-          for a moment so it can be shown to you once. We do not use advertising or analytics cookies.
+          for a moment so it can be shown to you once. By default the sign-in cookie stays on this browser. Secure mode in Settings
+          makes that cookie last only until the browser is closed, so you sign in again the next time you open MusterLog. We do not use
+          advertising or analytics cookies.
         </p>
       </Section>
 

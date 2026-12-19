@@ -30,6 +30,7 @@ import { openImport, startImport, undoImport, type UndoSummary } from "@/lib/imp
 import { BATCH_ROWS, DUPLICATE_MODES, type BookSummary, type DuplicateMode } from "@/lib/import-fields";
 import { planSwitchAllowed } from "@/lib/runtime";
 import { requireWorkspace } from "@/lib/session";
+import { applySessionPersistence, applySessionPersistenceForEmail } from "@/lib/session-cookie";
 import { tokenHash as hashToken } from "@/lib/tokens";
 import type { PipelineKind, Plan } from "@/lib/types";
 
@@ -71,11 +72,15 @@ function boardKind(value: string): PipelineKind | null {
 
 async function enter(email: string, password: string, failure: string, redirectTo = "/counter") {
   try {
-    await signIn("credentials", { email, password, redirectTo });
+    // redirect: false so the session cookie can be rewritten before the browser leaves this action.
+    const result = await signIn("credentials", { email, password, redirect: false, redirectTo });
+    if (typeof result === "string" && /[?&]error=/.test(result)) redirect(failure);
   } catch (error) {
     if (!(error instanceof AuthError)) throw error;
     redirect(failure);
   }
+  await applySessionPersistenceForEmail(email);
+  redirect(redirectTo);
 }
 
 const MCP_ISSUED = "ml_mcp_issued";
@@ -190,6 +195,14 @@ export async function completePasswordReset(formData: FormData) {
   const result = await completeReset(token, password);
   if (!result.ok) redirect(result.code === "link" ? "/reset?error=link" : `/reset/${token}?error=${result.code}`);
   redirect("/login?notice=reset");
+}
+
+export async function setSecureMode(formData: FormData) {
+  const { user } = await requireWorkspace();
+  const secureMode = formData.get("secureMode") === "on";
+  await db.update(users).set({ secureMode }).where(eq(users.id, user.id));
+  await applySessionPersistence(!secureMode);
+  refresh();
 }
 
 export async function changePassword(formData: FormData) {

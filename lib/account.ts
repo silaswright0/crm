@@ -37,7 +37,7 @@ export async function exportWorkspace(workspaceId: string) {
   const [members, pipelineRows, stageRows, cardRows, peopleRows, organizationRows, activityRows, actionRows, messageRows, ruleRows, checklistRows] =
     await Promise.all([
       db
-        .select({ name: users.name, email: users.email, createdAt: users.createdAt })
+        .select({ name: users.name, email: users.email, createdAt: users.createdAt, secureMode: users.secureMode })
         .from(users)
         .where(eq(users.workspaceId, workspaceId)),
       db.select().from(pipelines).where(eq(pipelines.workspaceId, workspaceId)),

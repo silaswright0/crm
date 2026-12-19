@@ -411,7 +411,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     slug: "account",
     group: "Account",
     title: "Your account, password, and data",
-    summary: "Passwords, renaming the book, downloading your data, and closing your account.",
+    summary: "Passwords, secure mode, renaming the book, downloading your data, and closing your account.",
     body: () => (
       <>
         <List>
@@ -420,6 +420,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
           </li>
           <li>
             <Ui>Change your password</Ui> in Settings → Account.
+          </li>
+          <li>
+            <Ui>Secure mode</Ui> in Settings → Account. Off: you stay signed in on this browser. On: you sign in again the next time you
+            open the site.
           </li>
           <li>
             <Ui>Rename the book</Ui> at the top of Settings.

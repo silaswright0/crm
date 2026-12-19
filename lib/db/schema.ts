@@ -38,6 +38,8 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
   passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+  /** When true, the sign-in cookie lasts only for this browser session. Default keeps you signed in. */
+  secureMode: boolean("secure_mode").notNull().default(false),
   /** Unused since email verification was removed; kept for rollbacks. */
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   workspaceId: uuid("workspace_id")
