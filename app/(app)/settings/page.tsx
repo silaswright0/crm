@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { changePassword, deleteAccount, renameWorkspace, setPlan, setSecureMode } from "@/lib/actions";
+import { changePassword, deleteAccount, renameWorkspace, setPlan } from "@/lib/actions";
 import { billingConfigured, publishableKey, syncCheckout } from "@/lib/billing";
 import { helpLinks } from "@/lib/help";
 import { planSwitchAllowed } from "@/lib/runtime";
@@ -9,6 +9,7 @@ import { UpgradeToPro } from "@/components/billing";
 import { RecentImports } from "@/components/import-history";
 import { recentImports } from "@/lib/import-undo";
 import { PendingButton } from "@/components/pending-button";
+import { SecureModeToggle } from "@/components/secure-mode-toggle";
 import { PageHeader, buttonClass, fieldClass, ghostClass, labelClass } from "@/components/ui";
 
 const tiers = [
@@ -209,25 +210,6 @@ export default async function SettingsPage({
             {user.name} <span className="text-muted">· {user.email}</span>
           </p>
 
-          <form action={setSecureMode} className="mt-6 max-w-xl space-y-3">
-            <h3 className="text-sm font-medium">Secure mode</h3>
-            <p className="text-sm leading-6 text-muted">
-              Off: you stay signed in on this browser. On: you sign in again the next time you open the site.
-            </p>
-            <label className="flex items-center gap-3 text-sm">
-              <input
-                type="checkbox"
-                name="secureMode"
-                defaultChecked={user.secureMode}
-                className="h-4 w-4 accent-lacquer"
-              />
-              Turn on secure mode
-            </label>
-            <PendingButton className={buttonClass} pending="Saving…">
-              Save secure mode
-            </PendingButton>
-          </form>
-
           <form action={changePassword} className="mt-6 max-w-xl space-y-3">
             <h3 className="text-sm font-medium">Change password</h3>
             {passwordNote ? (
@@ -251,6 +233,8 @@ export default async function SettingsPage({
               Change password
             </PendingButton>
           </form>
+
+          <SecureModeToggle enabled={user.secureMode} />
 
           <div className="mt-8 max-w-xl">
             <h3 className="text-sm font-medium">Your data</h3>

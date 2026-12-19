@@ -422,8 +422,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
             <Ui>Change your password</Ui> in Settings → Account.
           </li>
           <li>
-            <Ui>Secure mode</Ui> in Settings → Account. Off: you stay signed in on this browser. On: you sign in again the next time you
-            open the site.
+            <Ui>Secure mode</Ui> in Settings, just above Download my data. Off: cookies keep you signed in on this browser. On: no
+            cookies save the login, so you sign in again the next time you open the site.
           </li>
           <li>
             <Ui>Rename the book</Ui> at the top of Settings.

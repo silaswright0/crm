@@ -197,9 +197,8 @@ export async function completePasswordReset(formData: FormData) {
   redirect("/login?notice=reset");
 }
 
-export async function setSecureMode(formData: FormData) {
+export async function setSecureMode(secureMode: boolean) {
   const { user } = await requireWorkspace();
-  const secureMode = formData.get("secureMode") === "on";
   await db.update(users).set({ secureMode }).where(eq(users.id, user.id));
   await applySessionPersistence(!secureMode);
   refresh();
