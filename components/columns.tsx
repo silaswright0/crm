@@ -2,27 +2,18 @@
 
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
-import { addStage, moveStage } from "@/lib/actions";
+import { DndContext, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
+import { addStage, moveStage, placeStage } from "@/lib/actions";
+import { placeStages, shiftStages } from "@/lib/stage-order";
 import type { BoardStage, PipelineKind } from "@/lib/types";
 import { ColumnMenu } from "@/components/menus";
+import { STAGE_HOLD_MS, StagePointerSensor, stageCollision, stageDragId, stageIdFromDrag } from "@/components/stage-dnd";
 import { fieldClass } from "@/components/ui";
 
-export function shiftStages(stages: BoardStage[], stageId: string, direction: "left" | "right") {
-  const ordered = [...stages].sort((a, b) => a.position - b.position);
-  const index = ordered.findIndex((stage) => stage.id === stageId);
-  const neighbor = ordered[direction === "left" ? index - 1 : index + 1];
-  const current = ordered[index];
-  if (!current || !neighbor) return stages;
-  return ordered
-    .map((stage) => {
-      if (stage.id === current.id) return { ...stage, position: neighbor.position };
-      if (stage.id === neighbor.id) return { ...stage, position: current.position };
-      return stage;
-    })
-    .sort((a, b) => a.position - b.position);
-}
-
-type StageMove = { stageId: string; direction: "left" | "right" };
+type StageMove =
+  | { kind: "shift"; stageId: string; direction: "left" | "right" }
+  | { kind: "place"; stageId: string; overId: string };
 
 /** Stage order with optimistic moves. The server's `stages` stays the source of truth: a move shows at
  * once, then gives way to whatever the server returns (renames included), and a move the server
@@ -30,18 +21,26 @@ type StageMove = { stageId: string; direction: "left" | "right" };
 export function useStageOrder(stages: BoardStage[]) {
   const router = useRouter();
   const [order, applyMove] = useOptimistic(stages, (current: BoardStage[], move: StageMove) =>
-    shiftStages(current, move.stageId, move.direction),
+    move.kind === "shift" ? shiftStages(current, move.stageId, move.direction) : placeStages(current, move.stageId, move.overId),
   );
 
   function onMove(stageId: string, direction: "left" | "right") {
     startTransition(async () => {
-      applyMove({ stageId, direction });
+      applyMove({ kind: "shift", stageId, direction });
       await moveStage(stageId, direction);
       router.refresh();
     });
   }
 
-  return [order, onMove] as const;
+  function onPlace(stageId: string, overId: string) {
+    startTransition(async () => {
+      applyMove({ kind: "place", stageId, overId });
+      await placeStage(stageId, overId);
+      router.refresh();
+    });
+  }
+
+  return [order, onMove, onPlace] as const;
 }
 
 export function ColumnNotice({ column }: { column?: string }) {
@@ -95,17 +94,65 @@ export function ColumnShelf({
   kind: PipelineKind;
   stages: BoardStage[];
 }) {
-  const [order, onMove] = useStageOrder(stages);
+  const [order, onMove, onPlace] = useStageOrder(stages);
+  const sensors = useSensors(useSensor(StagePointerSensor, { activationConstraint: { delay: STAGE_HOLD_MS, tolerance: 8 } }));
+
+  function onDragEnd(event: DragEndEvent) {
+    const stageId = stageIdFromDrag(String(event.active.id));
+    const overId = event.over?.id ? String(event.over.id) : "";
+    if (!stageId || !overId || stageId === overId) return;
+    onPlace(stageId, overId);
+  }
 
   return (
-    <div className="mb-8 flex flex-wrap items-end gap-6">
-      {order.map((stage) => (
-        <div key={stage.id} className="flex items-start gap-2 border-b-2 border-ink pb-2">
-          <p className="font-sign text-lg tracking-[-0.03em]">{stage.name}</p>
-          <ColumnMenu stage={stage} stages={order} view="list" onMove={onMove} />
-        </div>
-      ))}
-      <AddColumn kind={kind} view="list" />
+    <DndContext id={`shelf-${kind}`} sensors={sensors} collisionDetection={stageCollision} onDragEnd={onDragEnd}>
+      <div className="mb-8 flex flex-wrap items-end gap-6">
+        {order.map((stage) => (
+          <ShelfStage key={stage.id} stage={stage} stages={order} onMove={onMove} />
+        ))}
+        <AddColumn kind={kind} view="list" />
+      </div>
+    </DndContext>
+  );
+}
+
+function ShelfStage({
+  stage,
+  stages,
+  onMove,
+}: {
+  stage: BoardStage;
+  stages: BoardStage[];
+  onMove: (stageId: string, direction: "left" | "right") => void;
+}) {
+  const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, transform, isDragging } = useDraggable({
+    id: stageDragId(stage.id),
+    attributes: { tabIndex: -1, roleDescription: "stage" },
+  });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: stage.id });
+  const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined;
+
+  return (
+    <div
+      ref={(node) => {
+        setDragRef(node);
+        setDropRef(node);
+      }}
+      style={style}
+      className={`flex items-start gap-2 border-b-2 border-ink pb-2 ${isOver ? "bg-quiet" : ""} ${isDragging ? "relative z-10 opacity-70" : ""}`}
+    >
+      <p
+        ref={setActivatorNodeRef}
+        data-stage-drag=""
+        title="Hold to rearrange"
+        onContextMenu={(event) => event.preventDefault()}
+        className={`select-none font-sign text-lg tracking-[-0.03em] touch-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+        {...listeners}
+        {...attributes}
+      >
+        {stage.name}
+      </p>
+      <ColumnMenu stage={stage} stages={stages} view="list" onMove={onMove} />
     </div>
   );
 }

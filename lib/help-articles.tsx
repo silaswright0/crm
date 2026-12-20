@@ -98,8 +98,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
         <P>New Onboarding cards come with a short checklist: kickoff note sent, access shared, first win logged. Tick items off on the card.</P>
         <H2>Changing stages</H2>
         <P>
-          Use a stage&apos;s <Ui>···</Ui> menu to rename it or change its order, and the field at the end of the board to add one. Won, Lost,
-          and Steady are end stages: cards there are finished and never count as quiet.
+          Hold a stage, then drag it to rearrange the board. The <Ui>···</Ui> menu can still rename a stage or move it one place, and the
+          field at the end of the board adds one. Won, Lost, and Steady are end stages: cards there are finished and never count as quiet.
         </P>
       </>
     ),

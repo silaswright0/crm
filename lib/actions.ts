@@ -508,6 +508,13 @@ export async function moveStage(stageId: string, direction: "left" | "right") {
   refresh();
 }
 
+export async function placeStage(stageId: string, overId: string) {
+  const { workspace } = await requireWorkspace();
+  const result = await book.placeStage(workspace.id, stageId, overId);
+  if (!result.ok) return;
+  refresh();
+}
+
 export async function renameStage(formData: FormData) {
   const { workspace } = await requireWorkspace();
   const view = text(formData.get("view"));

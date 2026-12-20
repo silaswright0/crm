@@ -3,13 +3,21 @@
 import Link from "next/link";
 import { useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { DndContext, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { createCard, moveCard } from "@/lib/actions";
 import { money } from "@/lib/format";
 import type { BoardCard, BoardStage, PipelineKind } from "@/lib/types";
 import { AddColumn, useStageOrder } from "@/components/columns";
 import { CardMenu, ColumnMenu } from "@/components/menus";
+import {
+  CardPointerSensor,
+  STAGE_HOLD_MS,
+  StagePointerSensor,
+  stageCollision,
+  stageDragId,
+  stageIdFromDrag,
+} from "@/components/stage-dnd";
 import { QuietMark, buttonClass, fieldClass } from "@/components/ui";
 
 export function Board({
@@ -23,17 +31,25 @@ export function Board({
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState<string | null>(null);
-  const [order, onMove] = useStageOrder(stages);
+  const [order, onMove, onPlace] = useStageOrder(stages);
   const dragged = useRef(false);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const sensors = useSensors(
+    useSensor(CardPointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(StagePointerSensor, { activationConstraint: { delay: STAGE_HOLD_MS, tolerance: 8 } }),
+  );
 
   async function onDragEnd(event: DragEndEvent) {
-    const stageId = event.over?.id ? String(event.over.id) : "";
-    const cardId = String(event.active.id);
-    const current = cards.find((card) => card.id === cardId);
-    if (!stageId || !current || current.stageId === stageId) return;
+    const overId = event.over?.id ? String(event.over.id) : "";
+    const activeId = String(event.active.id);
+    const stageId = stageIdFromDrag(activeId);
+    if (stageId) {
+      if (overId && overId !== stageId) onPlace(stageId, overId);
+      return;
+    }
+    const current = cards.find((card) => card.id === activeId);
+    if (!overId || !current || current.stageId === overId) return;
     try {
-      await moveCard(cardId, stageId);
+      await moveCard(activeId, overId);
     } catch {
       // The board redraws from the server either way.
     }
@@ -44,6 +60,7 @@ export function Board({
     <DndContext
       id={`board-${kind}`}
       sensors={sensors}
+      collisionDetection={stageCollision}
       onDragStart={() => {
         dragged.current = true;
       }}
@@ -115,17 +132,32 @@ function Column({
   onMove: (stageId: string, direction: "left" | "right") => void;
   children: React.ReactNode;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: stage.id });
+  const { attributes, listeners, setNodeRef: setDragRef, setActivatorNodeRef, transform, isDragging } = useDraggable({
+    id: stageDragId(stage.id),
+    attributes: { tabIndex: -1, roleDescription: "stage" },
+  });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: stage.id });
+  const style = transform ? { transform: CSS.Translate.toString(transform) } : undefined;
   return (
     <section
       id={stage.id}
-      ref={setNodeRef}
-      className={`w-72 shrink-0 p-1 ${isOver ? "bg-quiet" : ""}`}
+      ref={(node) => {
+        setDragRef(node);
+        setDropRef(node);
+      }}
+      style={style}
+      className={`w-72 shrink-0 p-1 ${isOver ? "bg-quiet" : ""} ${isDragging ? "relative z-10 opacity-70" : ""}`}
     >
       <header
-        className={`flex items-start justify-between gap-3 border-b-2 pb-2 ${
+        ref={setActivatorNodeRef}
+        data-stage-drag=""
+        title="Hold to rearrange"
+        onContextMenu={(event) => event.preventDefault()}
+        className={`flex items-start justify-between gap-3 border-b-2 pb-2 select-none touch-none ${
           stage.kind === "won" || stage.kind === "done" ? "border-steady" : "border-ink"
-        }`}
+        } ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+        {...listeners}
+        {...attributes}
       >
         <h2 className="min-w-0 font-sign text-lg tracking-[-0.03em]">{stage.name}</h2>
         <ColumnMenu stage={stage} stages={stages} view="board" onMove={onMove} />

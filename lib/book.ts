@@ -806,6 +806,38 @@ export async function moveStage(workspaceId: string, stageId: string, direction:
   return ok({ id: row.stage.id, direction });
 }
 
+/** Puts a column where another one is, sliding the columns between them over by one. */
+export async function placeStage(workspaceId: string, stageId: string, overId: string) {
+  if (!recordId(stageId) || !recordId(overId)) return err("A column and a place are required.", "invalid");
+  if (stageId === overId) return ok({ id: stageId });
+
+  const rows = await db
+    .select({ stage: stages })
+    .from(stages)
+    .where(and(eq(stages.workspaceId, workspaceId), inArray(stages.id, [stageId, overId])));
+  const moving = rows.find((row) => row.stage.id === stageId)?.stage;
+  const target = rows.find((row) => row.stage.id === overId)?.stage;
+  if (!moving || !target) return err("That column is not on this book.", "missing");
+  if (moving.pipelineId !== target.pipelineId) return err("Those columns are not on the same board.", "invalid");
+
+  const siblings = await db.select().from(stages).where(eq(stages.pipelineId, moving.pipelineId)).orderBy(asc(stages.position));
+  const from = siblings.findIndex((stage) => stage.id === moving.id);
+  const to = siblings.findIndex((stage) => stage.id === target.id);
+  if (from < 0 || to < 0 || from === to) return ok({ id: moving.id });
+
+  const next = [...siblings];
+  const [moved] = next.splice(from, 1);
+  if (!moved) return err("That column is not on this book.", "missing");
+  next.splice(to, 0, moved);
+
+  await db.transaction(async (tx) => {
+    for (const [index, stage] of next.entries()) {
+      if (stage.position !== index) await tx.update(stages).set({ position: index }).where(eq(stages.id, stage.id));
+    }
+  });
+  return ok({ id: moving.id });
+}
+
 export async function deleteStage(workspaceId: string, stageId: string) {
   if (!recordId(stageId)) return err("A column is required.", "invalid");
 
