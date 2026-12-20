@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { addDigest, connectBooking } from "@/lib/integration-actions";
 import { PendingButton } from "@/components/pending-button";
 import { StageSelect } from "@/components/automation-fields";
@@ -142,14 +143,23 @@ export function BookingForm({ stages }: { stages: StageChoice[] }) {
       </fieldset>
       <StageSelect name="stageId" label="Add a card for each booking in" choices={stages} />
       {source === "calendly" ? (
-        <label className="block">
-          <span className={labelClass}>Calendly personal access token</span>
-          <input name="calendlyToken" type="password" required autoComplete="off" spellCheck={false} className={`${fieldClass} font-mono text-xs`} />
-          <span className="mt-1.5 block text-[11px] leading-5 text-muted">
-            Calendly → Integrations &amp; apps → API &amp; webhooks → Generate new token. Used once to set up the webhook, then forgotten. Calendly
-            webhooks need a paid Calendly plan.
-          </span>
-        </label>
+        <div className="space-y-2">
+          <label className="block">
+            <span className={labelClass}>Calendly personal access token</span>
+            <input name="calendlyToken" type="password" required autoComplete="off" spellCheck={false} className={`${fieldClass} font-mono text-xs`} />
+            <span className="mt-1.5 block text-[11px] leading-5 text-muted">
+              Calendly → Integrations &amp; apps → API &amp; webhooks → Generate new token. Used once to set up the webhook, then forgotten. Calendly
+              webhooks need a paid Calendly plan.
+            </span>
+          </label>
+          <p className="text-[11px] leading-5 text-muted">
+            Not comfortable pasting a token here? Make a webhook rule on{" "}
+            <Link href="/automations" className="underline underline-offset-2">
+              Automations
+            </Link>
+            , copy the link it shows once, and point Calendly at that link yourself, or through Zapier.
+          </p>
+        </div>
       ) : (
         <p className="text-sm leading-6 text-muted">You get a link to paste into Cal.com → Settings → Developer → Webhooks, with the Booking created trigger.</p>
       )}
